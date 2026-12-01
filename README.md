@@ -12,7 +12,16 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - **!! Important !!** For `New Comment`, you must type some text in the editor to show the preview panel before using full-screen editing mode.
 
 ## Version
-- Current version: `v2.4.1`
+- Current version: `v2.5.0`
+
+## v2.5.0 Changes
+- **AutoMerge** could save the wrong text. Overlapping edits were paired one-to-one, so a wide edit on one side covering two separate edits on the other produced mixed text; choosing "Incoming"/"Current" in the conflict screen could silently drop unchanged lines around the conflict; choosing a deletion left a stray blank line; and a clean merge dropped the document's final newline. The merge is now a proper three-way (diff3-style) merge: overlapping changes form one region and each side of a conflict is that side's full text for the region. Saving when nobody else changed the document no longer asks for confirmation.
+- the minimap in **Add comment** and **Edit comment** listed a phantom "Event Timeline" heading (a screen-reader-only heading Phabricator puts in every timeline) and, for Add comment, put every heading at the top because Phabricator keeps the preview panel hidden until there is text. Hidden headings are ignored, the preview panel is kept visible while editing, and the inline preview is taken from the editor's own container. In page mode, the draft in the comment preview is no longer listed as a comment.
+- **View** mode showed an empty pane for comment editors — their preview sits inside the editor container, which View mode hides.
+- minimap jumps on the page landed under the toolbar; they now stop just below it. The minimap is no longer rebuilt by the plugin's own UI changes.
+- The minimap shows one button per main heading (in page mode also one per comment). The main level is the highest heading level with more than one heading: a document with a single title over several sections gets a button per section (the title keeps its own button), and so on down. Hovering a button shows a sliver of a **hierarchy panel** at the screen's right edge, centred on the button and at most half the screen tall; moving the pointer onto it slides it fully into view, listing that section's sub-headings indented by level — click one to jump, the wheel scrolls long lists. Leaving it slides it back to the right edge and then out. The buttons are right-aligned and centred under the up / down arrows.
+- headings written **Markdown style** (`# Title`, `## Title` …) or **underlined** (`Title` + `====` / `----`) were not recognised — only `= Title =` was — so comments written that way showed no minimap headings and gave scroll sync no anchors. All the forms Phabricator accepts are now read.
+- The view switch (Edit / Both / View) now comes before Syntax Highlight in the toolbar, and the toolbar title is a real link, so middle-click / Ctrl+click open Phabricator in a new tab.
 
 ## v2.4.1 Changes
 - **One-step install on macOS and Linux**: `curl -fsSL …/install-phab-editor.sh | bash` adds (or updates) the bookmark in Chrome, Edge, Brave, Chromium and Firefox.
@@ -57,9 +66,9 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 ## Features
 
 ### Toolbar
-- A fixed top toolbar with Logo, Edit Mode, Syntax Highlight, the Edit / Both / View switch, Find, Locate, the Auto Update switch, the AutoMerge badge, Guide, Cancel and Save.
+- A fixed top toolbar with Logo, Edit Mode, the Edit / Both / View switch, Syntax Highlight, Find, Locate, the Auto Update switch, the AutoMerge badge, Guide, Cancel and Save.
 - **？ Guide / ？ 教學** starts a step-by-step tour of the editor in English or Traditional Chinese.
-- Click the logo to navigate to the Phabricator homepage.
+- Click the logo to go to the Phabricator homepage (middle-click / Ctrl+click opens it in a new tab).
 - **Save button** is automatically disabled when no changes have been made; enabled once content is modified.
 - Edit Mode starts automatically on `/edit/` pages and when an inline-comment dialog is open; elsewhere click **Edit Mode**.
 - Pressing Back from comment edit mode restores the preview page and scroll position.
@@ -97,7 +106,8 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 ### AutoMerge (Three-Way Merge)
 - On save, the plugin fetches the latest version from the server and performs a **three-way merge** (base vs. your changes vs. remote changes).
 - **Whitespace-only differences** are automatically resolved.
-- If there are no conflicts, the merged result is saved directly.
+- If nobody else changed the text, it is saved straight away; if both of you did but the changes don't overlap, they are merged and you confirm once.
+- Overlapping changes (including one wide edit covering several of the other side's) form a single conflict, and each side shows its full text for that span, so choosing a side reproduces it exactly.
 - If conflicts exist, a **conflict resolution screen** is shown (following the page's light / dark theme; your version in green, the server's in purple):
     - Accept Current (your changes), Incoming (remote changes), or Both for each conflict
     - Batch resolve with All Current, All Incoming, or All Both
@@ -110,10 +120,11 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 
 ### Minimap / Table of Contents
 - A vertical **minimap** is displayed on the right side of the screen.
-- At first only the **main headings** are shown as long buttons: in Edit mode the highest `=` level in the editor (each heading listed once, from the source); in page mode the description's highest heading level plus one button per comment.
-- **Hover a main button** to unfold everything under it (up to the next main heading) downward as short buttons, in document order regardless of level; move the mouse away and they fold back up. In page mode, a comment unfolds into the headings inside it.
+- One button per **main heading** — the highest heading level that has more than one heading (a lone title over several sections gives one button per section, plus one for the title; if that level also has only one heading, the next level down is used, and so on) — in page mode also one per comment. The buttons are right-aligned and centred under the up / down arrows.
+- **Sub-headings**: hovering a button shows a sliver of the hierarchy panel at the screen's right edge. Move the pointer onto it and it slides fully into view, listing that section's sub-headings indented by level — click one to jump to it; long lists scroll with the mouse wheel. The panel is centred vertically on the hovered button and is at most half the screen tall. When the pointer leaves it slides back to the right edge, then out of view.
+- Headings are read in every form Phabricator accepts: `= Title =`, Markdown-style `# Title` / `## Title`, and underlined `Title` + `====` / `----`.
 - Hover over a minimap item to see a **tooltip** with its plain text (remarkup syntax such as `**bold**`, `` `mono` `` or `[[link|text]]` is stripped), truncated at 20 characters with "…".
-- Click a minimap item to **smooth-scroll** to the corresponding position.
+- Click a minimap item to **smooth-scroll** to the corresponding position (on the page it stops just below the toolbar).
 - The **current scroll position** highlights the corresponding minimap item; when that item is folded away, its main heading is highlighted instead.
 - Right-click any minimap item to **toggle a red mark**, useful for flagging important sections.
 - Up/Down arrows for quick scroll-to-top / scroll-to-bottom.
@@ -148,10 +159,10 @@ Pick whichever suits you — all three install the same bookmark. The installers
 If your browser won't accept the drag (some refuse very long links), use the page's **Copy bookmarklet** button, then right-click the bookmarks bar → *Add page…* and paste it as the URL. The page is in English and Chinese. When updating, delete the old bookmark first.
 
 ### Windows one-click
-1. Download [`install-phab-editor.bat`](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.bat). (Each release also carries a copy with the version in its name, e.g. `install-phab-editor-v2.4.1.bat` — same file.)
+1. Download [`install-phab-editor.bat`](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.bat). (Each release also carries a copy with the version in its name, e.g. `install-phab-editor-v2.5.0.bat` — same file.)
 2. Double-click it and choose the browser: Chrome / Edge / Firefox / All.
 3. Wait until it finishes; the browser is closed and reopened automatically.
-4. Open Phabricator and click the installed bookmark `✏Phab Editor v2.4.1`.
+4. Open Phabricator and click the installed bookmark `✏Phab Editor v2.5.0`.
 
 Needs Python (for writing the bookmark files); without it the installer says so and skips that browser.
 
@@ -202,8 +213,8 @@ A push of a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflow
 2. Add a matching `## v<version>` entry to [`CHANGELOG.md`](CHANGELOG.md) (same version string as `PLUGIN_VERSION`).
 3. Tag it and push the tag, e.g.:
     ```bash
-    git tag v2.4.1
-    git push origin v2.4.1
+    git tag v2.5.0
+    git push origin v2.5.0
     ```
 4. Wait for the workflow to finish, then open the **draft** release on the [Releases page](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases), double-check the auto-filled notes, and publish it.
 

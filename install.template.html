@@ -67,12 +67,13 @@ html[lang=en] [data-lang=en],html[lang=zh] [data-lang=zh]{display:revert}
 
 <section class="card">
   <h2><span data-lang="en">If dragging doesn't work</span><span data-lang="zh">如果拖不過去</span></h2>
-  <p style="margin:0 0 10px"><span data-lang="en">Some browsers refuse very long dragged links (Firefox in particular). Add it by hand instead:</span><span data-lang="zh">有些瀏覽器（特別是 Firefox）不接受太長的拖曳連結，可以改成手動新增：</span></p>
+  <p style="margin:0 0 10px"><span data-lang="en">If your browser won't take the dragged link, add it by hand (Chrome, Edge, Brave, Safari):</span><span data-lang="zh">如果瀏覽器不接受拖曳的連結，可以手動新增（Chrome、Edge、Brave、Safari）：</span></p>
   <ol>
     <li><button class="btn" type="button" id="copy"><span data-lang="en">Copy bookmarklet</span><span data-lang="zh">複製書籤內容</span></button><span class="msg" id="copied"></span></li>
-    <li><span data-lang="en">Right-click the bookmarks bar → <b>Add page…</b> (Firefox: <b>Add Bookmark…</b>).</span><span data-lang="zh">在書籤列按右鍵 →「<b>新增網頁…</b>」（Firefox：「<b>新增書籤…</b>」）。</span></li>
+    <li><span data-lang="en">Right-click the bookmarks bar → <b>Add page…</b></span><span data-lang="zh">在書籤列按右鍵 →「<b>新增網頁…</b>」</span></li>
     <li><span data-lang="en">Name:</span><span data-lang="zh">名稱：</span> <code>__PHE_NAME__</code> — <span data-lang="en">URL: paste (</span><span data-lang="zh">網址：貼上（</span><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd><span data-lang="en">), then save.</span><span data-lang="zh">），然後儲存。</span></li>
   </ol>
+  <p class="muted" style="margin:10px 0 0"><span data-lang="en"><b>Firefox:</b> it does not store bookmark links longer than 65,536 characters, and this one is longer — neither dragging nor adding by hand works there. Use the Windows or macOS / Linux installer below, which write the bookmark directly.</span><span data-lang="zh"><b>Firefox：</b>它不儲存超過 65,536 字元的書籤連結，而這個書籤比較長，所以拖曳和手動新增都不行。請改用下方的 Windows 或 macOS / Linux 安裝程式，它們會直接寫入書籤。</span></p>
 </section>
 
 <section class="card">
