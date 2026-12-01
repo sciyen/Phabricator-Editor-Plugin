@@ -1,6 +1,6 @@
 javascript: (function () {
   'use strict';
-  var PLUGIN_VERSION = 'v2.4.1';
+  var PLUGIN_VERSION = 'v2.5.0';
   if (document.getElementById('_PHE_TB')) { alert('Already active!'); return; }
 
   var $ = {
@@ -74,7 +74,7 @@ javascript: (function () {
   display:flex;align-items:center;padding:0 12px;gap:6px;z-index:999999;box-sizing:border-box;
   font:12px/1 var(--phe-font);border-bottom:1px solid rgba(255,255,255,.06);
   box-shadow:0 2px 10px rgba(0,0,0,.35);}
-#_PHE_TB .logo{font-size:13px;font-weight:700;color:var(--phe-accent-fg);margin-right:4px;white-space:nowrap;cursor:pointer;letter-spacing:.2px;}
+#_PHE_TB .logo{font-size:13px;font-weight:700;color:var(--phe-accent-fg);margin-right:4px;white-space:nowrap;cursor:pointer;letter-spacing:.2px;text-decoration:none;}
 #_PHE_TB .logo:hover{color:#fff;}
 #_PHE_TB .sep{width:1px;height:20px;background:var(--phe-border);margin:0 4px;flex-shrink:0;}
 #_PHE_TB .sp{flex:1;}
@@ -209,6 +209,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
 .phui-timeline-extra .block-id:hover{opacity:1;}
 .phui-timeline-extra .block-id.show-copied{background:var(--phe-success);color:#fff;border-color:var(--phe-success);opacity:1;}
 .phe-offscreen{position:fixed!important;top:200vh!important;}
+.phe-force-show{display:block!important;}
 /* ── Merge conflict screen ── */
 #_PHE_CX{position:fixed;inset:0;z-index:9999999;background:var(--phe-surface);color:var(--phe-text);
   display:flex;flex-direction:column;font:13px/1.4 var(--phe-font);}
@@ -240,13 +241,13 @@ a.phabricator-remarkup-embed-image img{background:white;}
 @keyframes phe-spin{to{transform:rotate(360deg);}}
 #_PHE_MM{
   position:fixed;z-index:999998;display:none;
-  flex-direction:column;align-items:flex-end;
+  flex-direction:column;align-items:center;
   gap:7px;width:36px;
 }
 #_PHE_MM.visible{display:flex;}
 .phe-mm-arrow{
   width:28px;height:20px;
-  display:flex;align-items:center;justify-content:flex-end;
+  display:flex;align-items:center;justify-content:center;
   cursor:pointer;flex-shrink:0;
 }
 .phe-mm-arrow svg{width:12px;height:12px;display:block;overflow:visible;}
@@ -256,17 +257,17 @@ a.phabricator-remarkup-embed-image img{background:white;}
   transition:stroke-width .15s,stroke .15s;
 }
 .phe-mm-arrow:hover svg polyline{stroke-width:3;stroke:${MMARROWHOV};}
-.phe-mm-lines{display:flex;flex-direction:column;align-items:flex-end;gap:0;width:36px;}
+.phe-mm-lines{display:flex;flex-direction:column;align-items:center;gap:0;width:36px;}
 .phe-mm-item{
   height:4px;border-radius:20px;background:${MMLINE};
   cursor:pointer;flex-shrink:0;
   padding:4px;
   background-clip:content-box;
-  transform-origin:right center;
+  transform-origin:center;
   transition:transform .18s ease,background-color .15s;
 }
 .phe-mm-item:hover{transform:scaleX(1.5) scaleY(1.6);background:${MMHOV};background-clip:content-box;}
-/* Two lengths only: main heading / comment = 1.5x sub-heading, right-aligned */
+/* Two lengths only: main heading / comment = 1.5x sub-heading, centred under the arrows */
 .phe-mm-item.root{width:21px;}
 .phe-mm-item.sub{width:14px;}
 .phe-mm-item.active,
@@ -274,7 +275,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
 .phe-mm-item.active:hover,
 .phe-mm-node:not(.open)>.phe-mm-item.has-active:hover{background:${MMACT};background-clip:content-box;}
 /* Collapsible sub-heading groups: a node is its button plus its children */
-.phe-mm-node,.phe-mm-kids{display:flex;flex-direction:column;align-items:flex-end;}
+.phe-mm-node,.phe-mm-kids{display:flex;flex-direction:column;align-items:center;}
 .phe-mm-kids{display:none;transition:max-height .25s ease,opacity .2s ease;}
 .phe-mm-node.open>.phe-mm-kids,.phe-mm-kids.phe-anim{display:flex;}
 .phe-mm-kids.phe-anim{overflow:hidden;}
@@ -502,17 +503,35 @@ a.phabricator-remarkup-embed-image img{background:white;}
     if (isZ && !e.shiftKey) t._pheUndo.undo(); else t._pheUndo.redo();
   }, true);
 
-  function getPreviewEl(multi) {
+  function getPreviewEl(multi, container) {
     if (!multi) {
       var c1 = document.querySelector('.phui-comment-preview-view div.phui-timeline-view');
       if (c1) return c1;
       var c2 = document.querySelector('.phui-remarkup-preview');
       if (c2) return c2;
     }
-    var btns = document.querySelectorAll('div.fa-eye'); if (!btns.length) return null;
-    var btn = btns[btns.length - 1].parentElement;
+    /* inline preview: use this editor's own eye button and preview (another
+       editor on the page may have one open too) */
+    var own = container && container.querySelector('div.fa-eye');
+    var btns = document.querySelectorAll('div.fa-eye'); if (!own && !btns.length) return null;
+    var btn = (own || btns[btns.length - 1]).parentElement;
     if (!btn.classList.contains('preview-active')) btn.click();
-    return document.querySelector('.remarkup-inline-preview') || null;
+    return (container && container.querySelector('.remarkup-inline-preview')) ||
+      document.querySelector('.remarkup-inline-preview') || null;
+  }
+  /* Phabricator keeps the add-comment preview panel hidden (display:none)
+     until there is text, and hides it again when the comment is empty; a
+     hidden ancestor makes the preview pane invisible and every heading
+     position 0.  Keep such ancestors shown while editing. */
+  var _forcedShown = [];
+  function showPreviewAncestors(pv) {
+    for (var el = pv && pv.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (getComputedStyle(el).display === 'none') { el.classList.add('phe-force-show'); _forcedShown.push(el); }
+    }
+  }
+  function restorePreviewAncestors() {
+    _forcedShown.forEach(function (el) { el.classList.remove('phe-force-show'); });
+    _forcedShown = [];
   }
   function setPreview(on) {
     var btns = document.querySelectorAll('div.fa-eye'); if (!btns.length) return;
@@ -584,7 +603,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
     preview.setAttribute('style',
       'position:fixed!important;top:' + pt + 'px!important;bottom:0!important;' +
       'left:' + pb.left + '%!important;width:' + pb.width + '%!important;z-index:9990!important;' +
-      (pb.hidden ? 'visibility:hidden!important;' : '') +
+      /* explicit: the inline preview lives inside the editor container,
+         which View mode hides, and visibility is inherited */
+      'visibility:' + (pb.hidden ? 'hidden' : 'visible') + '!important;' +
       'background:' + BG2 + '!important;overflow-y:auto!important;' +
       'padding:18px 24px!important;box-sizing:border-box!important;color:' + TEXT + '!important;');
     positionUpdateBtn();
@@ -862,7 +883,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   }
 
   /* Preview side: visible letters/digits and the text node + offset of each. */
-  var LOCATE_SKIP = 'script,style,.katex-mathml,.MathJax_Preview,[aria-hidden="true"]';
+  var LOCATE_SKIP = 'script,style,.katex-mathml,.MathJax_Preview,[aria-hidden="true"],.aural-only';
   var _renProj = null;
   function renProjection(root) {
     if (_renProj && _renProj.root === root && _renProj.ver === _pvTextVer) return _renProj;
@@ -1273,6 +1294,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
      Pairs each `=` heading in the editor source with its rendered <h*> in the
      preview, in document order.  Shared by the minimap and the scroll syncer. */
   var PV_H_SEL = 'h1,h2,h3,h4,h5,h6';
+  /* Headings a reader can see: skips screen-reader-only ones such as the
+     <h3 class="aural-only">Event Timeline</h3> Phabricator puts at the top
+     of every timeline, including the comment preview. */
+  function visibleHeadings(root) {
+    return Array.prototype.filter.call(root.querySelectorAll(PV_H_SEL), function (h) {
+      return !h.closest('.aural-only,[aria-hidden="true"],[hidden]');
+    });
+  }
 
   /* Reduce a heading to comparable text: rendered <h*> text drops remarkup
      markup (**bold**, [[link|text]], `mono`, …) that the source still has. */
@@ -1306,7 +1335,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   function matchHeadings() {
     var pv = $.previewEl, ta = $.activeTA;
     var src = ta ? scanSourceHeadings(ta.value) : [];
-    var pvHs = pv ? Array.from(pv.querySelectorAll(PV_H_SEL)) : [];
+    var pvHs = pv ? visibleHeadings(pv) : [];
     var pvLv = pvHs.map(function (h) { return +h.tagName.charAt(1); });
     /* Phabricator may render `= x =` one level deeper (h2, h1 being the page
        title), so compare the outline shape up to a constant level offset. */
@@ -1350,7 +1379,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     var pv = $.previewEl; if (!pv) return null;
     var h = en.h;
     /* The preview may have been re-rendered since the minimap was built. */
-    if (h && !pv.contains(h)) h = pv.querySelectorAll(PV_H_SEL)[idx] || null;
+    if (h && !pv.contains(h)) h = visibleHeadings(pv)[idx] || null;
     if (h) return pvContentTop(h);
     /* Not rendered yet: place it between the surrounding matched headings. */
     if (en.li >= 0 && $.syncer) {
@@ -1364,6 +1393,20 @@ a.phabricator-remarkup-embed-image img{background:white;}
     return null;
   }
 
+  /* Scroll the page so `el` sits just below the fixed toolbar (not under it). */
+  function scrollPageTo(el) {
+    var tb = document.getElementById('_PHE_TB');
+    var top = el.getBoundingClientRect().top + window.scrollY - ((tb ? tb.offsetHeight : 44) + 12);
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }
+
+  /* At most three heading levels are listed: the first three that actually
+     occur (h1 + h6 both show; h1 h2 h3 h4 drops h4). */
+  function topLevels(levels) {
+    var seen = levels.filter(function (l, i) { return levels.indexOf(l) === i; }).sort(function (a, b) { return a - b; });
+    return seen.slice(0, 3);
+  }
+
   function rebuildMinimap() {
     MM._lines.innerHTML = ''; _mmItems = []; _mmHeadings = [];
     var list = [];
@@ -1372,11 +1415,12 @@ a.phabricator-remarkup-embed-image img{background:white;}
          the rendered heading is only used for its position).  The highest
          level present is the top-level "main heading". */
       var pvIdx = 0, ents = matchHeadings();
-      var topLv = Math.min.apply(null, ents.filter(function (en) { return en.li >= 0; })
-        .map(function (en) { return en.level; }).concat([99]));
+      var keep = topLevels(ents.filter(function (en) { return en.li >= 0; }).map(function (en) { return en.level; }));
+      var topLv = keep.length ? keep[0] : 99;
       ents.forEach(function (en) {
         var idx = en.h ? pvIdx++ : -1;
         if (en.li < 0) return; /* preview-only (stale render): not in the source */
+        if (keep.indexOf(en.level) < 0) return; /* deeper than the third level */
         list.push({
           root: en.level === topLv,
           label: en.h ? headingText(en.h) : plainHeading(en.label),
@@ -1396,24 +1440,31 @@ a.phabricator-remarkup-embed-image img{background:white;}
         return {
           root: root, label: headingText(h),
           top: function () { return absTop(h); },
-          scroll: function () { h.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+          scroll: function () { scrollPageTo(h); }
         };
       };
       var descEl = document.querySelector('.phui-property-list-section .phabricator-remarkup, .phui-document-view .phabricator-remarkup');
       if (descEl) {
-        var dhs = Array.from(descEl.querySelectorAll('h1,h2,h3,h4,h5,h6'));
-        var dTop = Math.min.apply(null, dhs.map(function (h) { return +h.tagName.charAt(1); }).concat([99]));
-        dhs.forEach(function (h) { list.push(hEntry(h, +h.tagName.charAt(1) === dTop)); });
+        var dhs = visibleHeadings(descEl);
+        var dKeep = topLevels(dhs.map(function (h) { return +h.tagName.charAt(1); }));
+        dhs.forEach(function (h) {
+          var lv = +h.tagName.charAt(1);
+          if (dKeep.indexOf(lv) >= 0) list.push(hEntry(h, lv === dKeep[0]));
+        });
       }
       Array.from(document.querySelectorAll('.phui-timeline-event-view')).forEach(function (ev) {
+        /* the draft shown in the add-comment preview is not a comment yet */
+        if (ev.closest('.phui-comment-preview-view')) return;
         var remarkup = ev.querySelector('.phui-timeline-core-content .phabricator-remarkup');
         if (!remarkup) return;
         list.push({
           root: true, label: (remarkup.innerText || remarkup.textContent || '').trim().split('\n')[0],
           top: function () { return absTop(ev); },
-          scroll: function () { ev.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+          scroll: function () { scrollPageTo(ev); }
         });
-        Array.from(remarkup.querySelectorAll("h1,h2,h3,h4,h5,h6")).forEach(function (h) { list.push(hEntry(h, false)); });
+        var chs = visibleHeadings(remarkup);
+        var cKeep = topLevels(chs.map(function (h) { return +h.tagName.charAt(1); }));
+        chs.forEach(function (h) { if (cKeep.indexOf(+h.tagName.charAt(1)) >= 0) list.push(hEntry(h, false)); });
       });
     }
     mmBuild(list);
@@ -1462,8 +1513,12 @@ a.phabricator-remarkup-embed-image img{background:white;}
       /* Watch for "show older changes" loading new timeline events */
       var timelineEl = document.querySelector('.phui-timeline-view') || document.body;
       _mmMO = new MutationObserver(function (mutations) {
+        /* new page content only — not the plugin's own UI (tooltip, minimap,
+           popovers), which would otherwise rebuild the minimap under the mouse */
+        var ours = function (n) { return n.closest && n.closest('[id^="_PHE"],[class^="phe-"]'); };
         var hasNew = mutations.some(function (m) {
-          return Array.from(m.addedNodes).some(function (n) { return n.nodeType === 1; });
+          if (m.target.nodeType === 1 && ours(m.target)) return false;
+          return Array.from(m.addedNodes).some(function (n) { return n.nodeType === 1 && !ours(n); });
         });
         if (hasNew) schedRebuild(400);
       });
@@ -1499,23 +1554,71 @@ a.phabricator-remarkup-embed-image img{background:white;}
   function toHunks(aL, bL, matches) { var h = [], ai = 0, bi = 0, mi = 0; while (ai < aL.length || bi < bL.length) { var nm = mi < matches.length ? matches[mi] : null; var na = nm ? nm[0] : aL.length, nb = nm ? nm[1] : bL.length; if (ai < na || bi < nb) { h.push({ baseStart: ai, baseEnd: na, replacement: bL.slice(bi, nb) }); ai = na; bi = nb; } if (nm) { ai++; bi++; mi++; } else break; } return h; }
   function splitL(s) { var l = s.split('\n'); if (l[l.length - 1] === '') l.pop(); return l; }
   function nws(s) { return s.replace(/\s+/g, ' ').trim(); }
+  function linesText(ls) { return ls.map(function (l) { return l + '\n'; }).join(''); }
   function pushOk(segs, text) { if (!text) return; var last = segs[segs.length - 1]; if (last && last.type === 'ok' && !last.autoResolved) last.text += text; else segs.push({ type: 'ok', text: text }); }
+  /* Three-way merge (diff3 style) of base → mine and base → theirs, by line.
+     Changes from both sides whose base ranges overlap — including chains,
+     e.g. one wide edit on one side covering two separate edits on the other —
+     form one region.  A region changed by one side only takes that side; a
+     region changed identically (or only in whitespace) by both is resolved;
+     otherwise it is a conflict whose two sides are the full text each side
+     has for that region, so picking a side reproduces it exactly.
+     Returns segments: {type:'ok', text} | {type:'conflict', mine, theirs,
+     mineL, theirsL}; segs.noEOL is true when the result must not end with a
+     newline.  Turn them into text with joinMerge(). */
   function threeWayMerge(base, mine, theirs) {
     var bL = splitL(base), mL = splitL(mine), tL = splitL(theirs);
-    var mH = toHunks(bL, mL, computeLCS(bL, mL)), tH = toHunks(bL, tL, computeLCS(bL, tL));
-    var segs = [], bi = 0, mi = 0, ti = 0;
-    while (bi < bL.length || mi < mH.length || ti < tH.length) {
-      var mh = mi < mH.length ? mH[mi] : null, th = ti < tH.length ? tH[ti] : null; if (!mh && !th) break;
-      var ns = Math.min(mh ? mh.baseStart : Infinity, th ? th.baseStart : Infinity);
-      if (bi < ns) { pushOk(segs, bL.slice(bi, ns).join('\n') + '\n'); bi = ns; }
-      mh = mi < mH.length ? mH[mi] : null; th = ti < tH.length ? tH[ti] : null; if (!mh && !th) break;
-      var ov = mh && th && (mh.baseStart === th.baseStart || (mh.baseStart < th.baseEnd && th.baseStart < mh.baseEnd));
-      if (ov) { bi = Math.max(mh.baseEnd, th.baseEnd); mi++; ti++; var mT = mh.replacement.join('\n'), tT = th.replacement.join('\n'); if (mT === tT) pushOk(segs, mT + (mT ? '\n' : '')); else if (nws(mT) === nws(tT)) segs.push({ type: 'ok', text: mT + '\n', autoResolved: true }); else segs.push({ type: 'conflict', mine: mT, theirs: tT }); }
-      else if (mh && (!th || mh.baseStart < th.baseStart)) { bi = mh.baseEnd; mi++; var t = mh.replacement.join('\n'); pushOk(segs, t + (t ? '\n' : '')); }
-      else { bi = th.baseEnd; ti++; var t2 = th.replacement.join('\n'); pushOk(segs, t2 + (t2 ? '\n' : '')); }
+    var hunks = [];
+    toHunks(bL, mL, computeLCS(bL, mL)).forEach(function (h) { h.side = 'm'; hunks.push(h); });
+    toHunks(bL, tL, computeLCS(bL, tL)).forEach(function (h) { h.side = 't'; hunks.push(h); });
+    hunks.sort(function (x, y) { return x.baseStart - y.baseStart || x.baseEnd - y.baseEnd; });
+    function sideText(group, side, cs, ce) {
+      var out = [], i = cs;
+      group.forEach(function (h) {
+        if (h.side !== side) return;
+        for (; i < h.baseStart; i++) out.push(bL[i]);
+        Array.prototype.push.apply(out, h.replacement);
+        i = h.baseEnd;
+      });
+      for (; i < ce; i++) out.push(bL[i]);
+      return out;
     }
-    if (bi < bL.length) pushOk(segs, bL.slice(bi).join('\n'));
+    var segs = [], bi = 0, k = 0;
+    while (k < hunks.length) {
+      var cs = hunks[k].baseStart, ce = hunks[k].baseEnd, group = [hunks[k++]];
+      /* grow the region while the next change starts inside it (or at the
+         same place, for insertions) */
+      while (k < hunks.length && (hunks[k].baseStart < ce || hunks[k].baseStart === cs)) {
+        ce = Math.max(ce, hunks[k].baseEnd); group.push(hunks[k++]);
+      }
+      if (bi < cs) pushOk(segs, linesText(bL.slice(bi, cs)));
+      var hasM = group.some(function (h) { return h.side === 'm'; });
+      var hasT = group.some(function (h) { return h.side === 't'; });
+      var mT = sideText(group, 'm', cs, ce), tT = sideText(group, 't', cs, ce);
+      if (!hasT) pushOk(segs, linesText(mT));
+      else if (!hasM) pushOk(segs, linesText(tT));
+      else if (mT.join('\n') === tT.join('\n') && mT.length === tT.length) pushOk(segs, linesText(mT));
+      else if (nws(mT.join('\n')) === nws(tT.join('\n'))) segs.push({ type: 'ok', text: linesText(mT), autoResolved: true });
+      else segs.push({ type: 'conflict', mine: mT.join('\n'), theirs: tT.join('\n'), mineL: mT, theirsL: tT });
+      bi = ce;
+    }
+    if (bi < bL.length) pushOk(segs, linesText(bL.slice(bi)));
+    /* final newline: whatever the side that changed it has */
+    function eol(s) { return s === '' ? null : s.charAt(s.length - 1) === '\n'; }
+    var be = eol(base), me = eol(mine), te = eol(theirs);
+    var res = me === null ? (te === null ? false : te) : te === null ? me : (me !== be ? me : te);
+    segs.noEOL = !res;
     return segs;
+  }
+  /* Text for a conflict resolved as 'mine' | 'theirs' | 'both'. */
+  function resolveConflictText(seg, mode) {
+    return linesText(mode === 'mine' ? seg.mineL : mode === 'theirs' ? seg.theirsL : seg.mineL.concat(seg.theirsL));
+  }
+  /* The merged document; pick(seg, i) gives each conflict's text. */
+  function joinMerge(segs, pick) {
+    var s = segs.map(function (seg, i) { return seg.type === 'conflict' ? (pick ? pick(seg, i) || '' : '') : seg.text; }).join('');
+    if (segs.noEOL && s.charAt(s.length - 1) === '\n') s = s.slice(0, -1);
+    return s;
   }
   function showConflictUI(segs, autoN, onSave, onCancel) {
     var total = segs.filter(function (s) { return s.type === 'conflict'; }).length;
@@ -1526,9 +1629,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     function resolveAll(mode) {
       segs.forEach(function (s, i) {
         if (s.type !== 'conflict') return;
-        if (mode === 'mine') choices[i] = s.mine + '\n';
-        else if (mode === 'theirs') choices[i] = s.theirs + '\n';
-        else choices[i] = [s.mine, s.theirs].filter(Boolean).join('\n') + '\n';
+        choices[i] = resolveConflictText(s, mode);
       });
       render();
     }
@@ -1567,10 +1668,10 @@ a.phabricator-remarkup-embed-image img{background:white;}
       var am = ov.querySelector('#_CX_AM'); if (am) am.onclick = function () { resolveAll('mine'); };
       var at = ov.querySelector('#_CX_AT'); if (at) at.onclick = function () { resolveAll('theirs'); };
       var ab = ov.querySelector('#_CX_AB'); if (ab) ab.onclick = function () { resolveAll('both'); };
-      ov.querySelectorAll('._CM').forEach(function (b) { b.onclick = function () { choices[+b.dataset.i] = segs[+b.dataset.i].mine + '\n'; render(); }; });
-      ov.querySelectorAll('._CT').forEach(function (b) { b.onclick = function () { choices[+b.dataset.i] = segs[+b.dataset.i].theirs + '\n'; render(); }; });
-      ov.querySelectorAll('._CB').forEach(function (b) { b.onclick = function () { var s = segs[+b.dataset.i]; choices[+b.dataset.i] = [s.mine, s.theirs].filter(Boolean).join('\n') + '\n'; render(); }; });
-      var sv = ov.querySelector('#_CX_SV'); if (sv) sv.onclick = function () { ov.remove(); onSave(segs.map(function (s, i) { return s.type === 'ok' ? s.text : (choices[i] || ''); }).join('')); };
+      ov.querySelectorAll('._CM').forEach(function (b) { b.onclick = function () { choices[+b.dataset.i] = resolveConflictText(segs[+b.dataset.i], 'mine'); render(); }; });
+      ov.querySelectorAll('._CT').forEach(function (b) { b.onclick = function () { choices[+b.dataset.i] = resolveConflictText(segs[+b.dataset.i], 'theirs'); render(); }; });
+      ov.querySelectorAll('._CB').forEach(function (b) { b.onclick = function () { choices[+b.dataset.i] = resolveConflictText(segs[+b.dataset.i], 'both'); render(); }; });
+      var sv = ov.querySelector('#_CX_SV'); if (sv) sv.onclick = function () { ov.remove(); onSave(joinMerge(segs, function (seg, i) { return choices[i]; })); };
       var cx = ov.querySelector('#_CX_CX'); if (cx) cx.onclick = function () { ov.remove(); if (onCancel) onCancel(); };
     }
     render(); document.body.appendChild(ov);
@@ -1744,10 +1845,12 @@ a.phabricator-remarkup-embed-image img{background:white;}
          fall back to direct submit to prevent data loss. */
       if (!THEIRS && $.mergeBase) { submitMergedForm(form, doc2); return; }
       if (MINE === THEIRS) { submitMergedForm(form, doc2); return; }
+      /* nobody else changed it since we loaded the page: just save, no prompt */
+      if (THEIRS === $.mergeBase) { submitMergedForm(form, doc2); return; }
       var segs = threeWayMerge($.mergeBase, MINE, THEIRS);
       var autoN = segs.filter(function (s) { return s.autoResolved; }).length;
       if (!segs.filter(function (s) { return s.type === 'conflict'; }).length) {
-        var merged = segs.map(function (s) { return s.text; }).join('');
+        var merged = joinMerge(segs);
         if (confirm('✅ Auto-merged!' + (autoN ? '\n(' + autoN + ' whitespace diff(s) ignored)' : '') + '\n\nOK to save')) {
           submitMergedForm(form, doc2, merged);
         }
@@ -2054,14 +2157,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
      ════════════════════════════════════════════════════════════ */
   var TB_EL = document.createElement('div'); TB_EL.id = '_PHE_TB';
   TB_EL.innerHTML =
-    '<span class="logo">✏ Phab Editor ' + PLUGIN_VERSION + '</span>' +
+    '<a class="logo" href="' + window.location.origin + '/" title="Phabricator home">✏ Phab Editor ' + PLUGIN_VERSION + '</a>' +
     '<div class="sep"></div>' +
     '<button id="_PHE_EDIT" class="ph-btn">Edit Mode</button>' +
-    '<button id="_PHE_SYNTAX" class="ph-btn">Syntax Highlight</button>' +
     '<span id="_PHE_VIEW" class="phe-seg" title="View mode (Ctrl+Alt+E / B / V)">' +
     '<button class="ph-btn" data-m="edit" title="Editor only (Ctrl+Alt+E)">✎ Edit</button>' +
     '<button class="ph-btn" data-m="both" title="Editor and preview side by side (Ctrl+Alt+B)">⇔ Both</button>' +
     '<button class="ph-btn" data-m="view" title="Preview only (Ctrl+Alt+V)">👁 View</button></span>' +
+    '<button id="_PHE_SYNTAX" class="ph-btn">Syntax Highlight</button>' +
     '<button id="_PHE_FINDBTN" class="ph-btn">🔍 Find</button>' +
     '<button id="_PHE_PVSEL" class="ph-btn on" title="Select text in the editor or the preview to highlight the same text on the other side">⇄ Locate</button>' +
     '<label class="phe-sw" title="Auto Preview"><input type="checkbox" id="_PHE_AUTOPREVIEW_CB" checked><span class="phe-sw-track"></span><span class="phe-sw-lbl">Auto Update</span></label>' +
@@ -2074,9 +2177,6 @@ a.phabricator-remarkup-embed-image img{background:white;}
     '<button id="_PHE_CANCEL" class="ph-btn cancel">✕ Cancel</button>' +
     '<button id="_PHE_SAVE" class="ph-btn save">💾 Save</button>';
   document.body.appendChild(TB_EL);
-  TB_EL.querySelector('.logo').addEventListener('click', function () {
-    window.location.href = window.location.origin + '/';
-  });
 
   var SAVE_BTN = document.getElementById('_PHE_SAVE');
   SAVE_BTN.setAttribute('disabled', '');
@@ -2481,8 +2581,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
       if (!bars.length) { alert('Remarkup editor not found'); return; }
       var multi = bars.length > 1;
       var container = bars[bars.length - 1].parentElement;
-      var preview = getPreviewEl(multi);
+      var preview = getPreviewEl(multi, container);
       if (!preview) { alert('Preview area unavailable'); return; }
+      showPreviewAncestors(preview);
       $.remarkEl = container; $.previewEl = preview; $.isMulti = multi;
       $.savedScrollY = window.scrollY;
       container.classList.remove('remarkup-preview-active');
@@ -2589,6 +2690,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       hideHighlightFloatButton();
       $.backdrop = null; $.selHighlight = null; DIV.style.display = 'none';
       document.getElementById('_PHE_SYNTAX').classList.remove('on');
+      restorePreviewAncestors();
       if ($.isMulti) { setPreview(true); hideDialog(false); }
       else setPreview(false);
       $.active = false; $.remarkEl = null; $.previewEl = null;

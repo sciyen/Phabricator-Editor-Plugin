@@ -2,6 +2,14 @@
 
 > When cutting a new release, add a `## v<version>` section here (matching `PLUGIN_VERSION` in `plugin.js` exactly). The release workflow automatically pulls the matching section into the GitHub Release notes.
 
+## v2.5.0
+- Fix: **AutoMerge** could save the wrong text. Overlapping edits were paired one-to-one, so a wide edit on one side covering two separate edits on the other produced mixed text; choosing "Incoming"/"Current" in the conflict screen could silently drop unchanged lines around the conflict; choosing a deletion left a stray blank line; and a clean merge dropped the document's final newline. The merge is now a proper three-way (diff3-style) merge: overlapping changes form one region and each side of a conflict is that side's full text for the region. Saving when nobody else changed the document no longer asks for confirmation.
+- Fix: the minimap in **Add comment** and **Edit comment** listed a phantom "Event Timeline" heading (a screen-reader-only heading Phabricator puts in every timeline) and, for Add comment, put every heading at the top because Phabricator keeps the preview panel hidden until there is text. Hidden headings are ignored, the preview panel is kept visible while editing, and the inline preview is taken from the editor's own container. In page mode, the draft in the comment preview is no longer listed as a comment.
+- Fix: **View** mode showed an empty pane for comment editors — their preview sits inside the editor container, which View mode hides.
+- Fix: minimap jumps on the page landed under the toolbar; they now stop just below it. The minimap is no longer rebuilt by the plugin's own UI changes.
+- The minimap buttons are centred under the up / down arrows, and at most three heading levels are listed — the first three that occur (`h1` + `h6` still both show).
+- The view switch (Edit / Both / View) now comes before Syntax Highlight in the toolbar, and the toolbar title is a real link, so middle-click / Ctrl+click open Phabricator in a new tab.
+
 ## v2.4.1
 - **One-step install on macOS and Linux**: `curl -fsSL https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.sh | bash` finds Chrome, Edge, Brave, Chromium and Firefox (including snap builds), closes the chosen browser, adds the bookmark to every profile and reopens it. Re-running with a newer version updates the existing bookmark instead of adding a second one. Options: `--browser`, `--yes`, `--no-restart`, `--lang`.
 - **Drag-and-drop install page for any OS / browser**: `install.html` (release asset) — drag one button onto the bookmarks bar, or copy the bookmarklet and paste it as a bookmark URL; English / 中文, light / dark.
