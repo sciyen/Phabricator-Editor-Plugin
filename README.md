@@ -19,7 +19,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - the minimap in **Add comment** and **Edit comment** listed a phantom "Event Timeline" heading (a screen-reader-only heading Phabricator puts in every timeline) and, for Add comment, put every heading at the top because Phabricator keeps the preview panel hidden until there is text. Hidden headings are ignored, the preview panel is kept visible while editing, and the inline preview is taken from the editor's own container. In page mode, the draft in the comment preview is no longer listed as a comment.
 - **View** mode showed an empty pane for comment editors — their preview sits inside the editor container, which View mode hides.
 - minimap jumps on the page landed under the toolbar; they now stop just below it. The minimap is no longer rebuilt by the plugin's own UI changes.
-- The minimap buttons are centred under the up / down arrows, and at most three heading levels are listed — the first three that occur (`h1` + `h6` still both show).
+- The minimap shows two levels of buttons — the first two heading levels that occur (`h1` + `h6` are both buttons). When a document has deeper headings, hovering a button shows a sliver of a **hierarchy panel** at the screen's right edge; moving the pointer onto it slides it fully into view with that section's headings indented by level (click to jump, the wheel scrolls long lists). Long and short buttons are right-aligned, and the cluster is centred under the up / down arrows.
 - The view switch (Edit / Both / View) now comes before Syntax Highlight in the toolbar, and the toolbar title is a real link, so middle-click / Ctrl+click open Phabricator in a new tab.
 
 ## v2.4.1 Changes
@@ -121,7 +121,8 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - A vertical **minimap** is displayed on the right side of the screen.
 - At first only the **main headings** are shown as long buttons: in Edit mode the highest `=` level in the editor (each heading listed once, from the source); in page mode the description's highest heading level plus one button per comment.
 - **Hover a main button** to unfold everything under it (up to the next main heading) downward as short buttons, in document order regardless of level; move the mouse away and they fold back up. In page mode, a comment unfolds into the headings inside it.
-- At most three heading levels are listed — the first three that occur (so `h1` + `h6` both show, while `h1`–`h4` leaves out `h4`). The buttons are centred under the up / down arrows.
+- Buttons show the first **two** heading levels that occur (long = main heading, short = the next level; `h1` + `h6` are both buttons). Long and short buttons are right-aligned; the cluster is centred under the up / down arrows.
+- **Deeper headings**: hovering a button whose section has deeper headings shows a sliver of the hierarchy panel at the screen's right edge. Move the pointer onto it and it slides fully into view, listing that section's headings indented by level — click one to jump to it; long lists scroll with the mouse wheel. It hides again when the pointer leaves.
 - Hover over a minimap item to see a **tooltip** with its plain text (remarkup syntax such as `**bold**`, `` `mono` `` or `[[link|text]]` is stripped), truncated at 20 characters with "…".
 - Click a minimap item to **smooth-scroll** to the corresponding position (on the page it stops just below the toolbar).
 - The **current scroll position** highlights the corresponding minimap item; when that item is folded away, its main heading is highlighted instead.

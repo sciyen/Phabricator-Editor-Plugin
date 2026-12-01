@@ -257,17 +257,17 @@ a.phabricator-remarkup-embed-image img{background:white;}
   transition:stroke-width .15s,stroke .15s;
 }
 .phe-mm-arrow:hover svg polyline{stroke-width:3;stroke:${MMARROWHOV};}
-.phe-mm-lines{display:flex;flex-direction:column;align-items:center;gap:0;width:36px;}
+.phe-mm-lines{display:flex;flex-direction:column;align-items:flex-end;gap:0;}
 .phe-mm-item{
   height:4px;border-radius:20px;background:${MMLINE};
   cursor:pointer;flex-shrink:0;
   padding:4px;
   background-clip:content-box;
-  transform-origin:center;
+  transform-origin:right center;
   transition:transform .18s ease,background-color .15s;
 }
 .phe-mm-item:hover{transform:scaleX(1.5) scaleY(1.6);background:${MMHOV};background-clip:content-box;}
-/* Two lengths only: main heading / comment = 1.5x sub-heading, centred under the arrows */
+/* Two lengths only: main heading / comment = 1.5x sub-heading; right-aligned with each other, the cluster centred under the arrows */
 .phe-mm-item.root{width:21px;}
 .phe-mm-item.sub{width:14px;}
 .phe-mm-item.active,
@@ -275,12 +275,26 @@ a.phabricator-remarkup-embed-image img{background:white;}
 .phe-mm-item.active:hover,
 .phe-mm-node:not(.open)>.phe-mm-item.has-active:hover{background:${MMACT};background-clip:content-box;}
 /* Collapsible sub-heading groups: a node is its button plus its children */
-.phe-mm-node,.phe-mm-kids{display:flex;flex-direction:column;align-items:center;}
+.phe-mm-node,.phe-mm-kids{display:flex;flex-direction:column;align-items:flex-end;}
 .phe-mm-kids{display:none;transition:max-height .25s ease,opacity .2s ease;}
 .phe-mm-node.open>.phe-mm-kids,.phe-mm-kids.phe-anim{display:flex;}
 .phe-mm-kids.phe-anim{overflow:hidden;}
 .phe-mm-item.marked{background:var(--phe-danger);background-clip:content-box;}
 .phe-mm-item.marked:hover{background:var(--phe-danger-fg);background-clip:content-box;}
+/* deeper headings: a panel that peeks in at the screen's right edge and
+   slides fully into view when the pointer moves onto it */
+#_PHE_MM_HIER{position:fixed;z-index:9999998;top:0;right:0;display:none;box-sizing:border-box;
+  min-width:180px;max-width:280px;max-height:60vh;overflow-y:auto;overscroll-behavior:contain;padding:6px 4px;
+  background:var(--phe-surface);color:var(--phe-text);border:1px solid var(--phe-border);border-radius:var(--phe-radius-lg);
+  box-shadow:var(--phe-shadow);font:12px/1.4 var(--phe-font);
+  transition:transform .3s cubic-bezier(.25,.46,.45,.94),opacity .2s;}
+#_PHE_MM_HIER.peek,#_PHE_MM_HIER.open{display:block;}
+#_PHE_MM_HIER.peek{border-left:3px solid var(--phe-accent);cursor:w-resize;}
+#_PHE_MM_HIER::-webkit-scrollbar{width:6px;}
+#_PHE_MM_HIER::-webkit-scrollbar-thumb{background:var(--phe-border);border-radius:3px;}
+#_PHE_MM_HIER .mm-hier-item{padding:3px 10px;margin:0 2px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;color:var(--phe-text);}
+#_PHE_MM_HIER .mm-hier-item.d1{font-weight:600;}
+#_PHE_MM_HIER .mm-hier-item:hover{background:var(--phe-surface-3);box-shadow:inset 2px 0 0 var(--phe-accent);}
 #_PHE_MM_TIP{
   position:fixed;z-index:9999999;pointer-events:none;
   background:rgba(22,27,34,.94);color:#f0f3f6;border-radius:var(--phe-radius);
@@ -1112,6 +1126,70 @@ a.phabricator-remarkup-embed-image img{background:white;}
   var MM_TIP = document.createElement('div'); MM_TIP.id = '_PHE_MM_TIP';
   document.body.appendChild(MM_TIP);
 
+  /* ── Hierarchy panel for headings deeper than the two button levels ──
+     Hovering a button whose section has deeper headings shows a sliver of
+     the panel at the screen's right edge; moving the pointer onto it slides
+     the panel fully into view (over the minimap).  Long lists scroll. */
+  var MM_HIER = document.createElement('div'); MM_HIER.id = '_PHE_MM_HIER';
+  document.body.appendChild(MM_HIER);
+  var _hierFor = null, _hierTimer = null, HIER_SLIVER = 14;
+  function hierHide() {
+    clearTimeout(_hierTimer); _hierFor = null;
+    MM_HIER.classList.remove('peek', 'open'); MM_HIER.innerHTML = '';
+  }
+  function hierSchedHide() { clearTimeout(_hierTimer); _hierTimer = setTimeout(hierHide, 400); }
+  function hierPlace(open) {
+    var w = MM_HIER.offsetWidth, h = MM_HIER.offsetHeight;
+    /* peek: only a sliver at the screen edge; open: slid fully into view with
+       its right edge still at the screen edge, so it stays under the pointer
+       that just reached that edge (it covers the minimap while open) */
+    var x = open ? 0 : w - HIER_SLIVER;
+    MM_HIER.style.transform = 'translateX(' + x + 'px)';
+    /* top just above the hovered button (kept on screen), so moving the
+       pointer straight right from the button always lands on the panel;
+       read live, since unfolding a group can move the minimap */
+    var it = MM_HIER._item && MM_HIER._item.isConnected ? MM_HIER._item.getBoundingClientRect() : null;
+    var y = (it ? it.top + it.height / 2 : window.innerHeight / 2) - 24;
+    MM_HIER.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, y)) + 'px';
+  }
+  function hierPeek(node, itemEl) {
+    clearTimeout(_hierTimer);
+    if (_hierFor === node && MM_HIER.classList.contains('peek')) return;
+    var rows = node.hierRows ? node.hierRows() : [];
+    if (!rows.length) { if (!MM_HIER.classList.contains('open')) hierHide(); return; }
+    _hierFor = node;
+    MM_HIER.innerHTML = '';
+    var minD = Math.min.apply(null, rows.map(function (r) { return r.depth; }));
+    rows.forEach(function (r) {
+      var d = document.createElement('div');
+      d.className = 'mm-hier-item d' + (r.depth - minD + 1);
+      d.style.paddingLeft = (10 + (r.depth - minD) * 12) + 'px';
+      d.textContent = r.en.label; d.title = r.en.label;
+      d.addEventListener('click', function (e) { e.stopPropagation(); r.en.scroll(); });
+      MM_HIER.appendChild(d);
+    });
+    MM_HIER._item = itemEl;
+    MM_HIER.style.transition = 'none';
+    MM_HIER.classList.remove('open'); MM_HIER.classList.add('peek');
+    hierPlace(false);
+    void MM_HIER.offsetWidth;
+    MM_HIER.style.transition = '';
+  }
+  MM_HIER.addEventListener('mouseenter', function () {
+    clearTimeout(_hierTimer);
+    if (!_hierFor) return;
+    MM_HIER.classList.remove('peek'); MM_HIER.classList.add('open');
+    MM_TIP.style.opacity = '0';
+    hierPlace(true);
+  });
+  MM_HIER.addEventListener('mouseleave', hierSchedHide);
+  /* the wheel scrolls the list, never the page behind it */
+  MM_HIER.addEventListener('wheel', function (e) {
+    var atTop = MM_HIER.scrollTop <= 0, atEnd = MM_HIER.scrollTop + MM_HIER.clientHeight >= MM_HIER.scrollHeight - 1;
+    if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atEnd)) e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false });
+
   (function () {
     var ns = 'http://www.w3.org/2000/svg';
     function mkArrow(up) {
@@ -1129,6 +1207,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   })();
   /* Leaving the minimap folds every open group back up. */
   MM.addEventListener('mouseleave', function () {
+    hierSchedHide();
     Array.prototype.forEach.call(MM._lines.querySelectorAll('.phe-mm-node.open'), function (el) {
       var node = el._pheNode; if (!node) return;
       clearTimeout(node.t);
@@ -1191,12 +1270,19 @@ a.phabricator-remarkup-embed-image img{background:white;}
      one of its sub-headings, listed flat in document order and revealed by
      hovering the root's button.  Entries before the first root are roots. */
   function mmBuild(list) {
-    var roots = [], cur = null;
+    var roots = [], cur = null, sub = null;
     list.forEach(function (en) {
-      var node = { en: en, kids: [], parent: null };
-      if (en.root || !cur) { roots.push(node); cur = node; }
-      else { node.parent = cur; cur.kids.push(node); }
+      var d = en.depth == null ? (en.root ? 0 : 1) : en.depth;
+      if (d === 0 || !cur) { cur = { en: en, kids: [], parent: null, deep: [], rows: [] }; roots.push(cur); sub = null; return; }
+      if (d === 1) { sub = { en: en, kids: [], parent: cur, deep: [], rows: [] }; cur.kids.push(sub); cur.rows.push({ depth: 1, en: en }); return; }
+      /* deeper than the buttons: listed in the hierarchy panel */
+      (sub || cur).deep.push({ depth: d, en: en });
+      cur.rows.push({ depth: d, en: en });
+      cur.hasDeep = true;
     });
+    function rowsOf(node) {
+      return function () { return node.parent ? node.deep : (node.hasDeep ? node.rows : []); };
+    }
     var keep = Object.create(null);
     (function render(nodes, into, prefix) {
       nodes.forEach(function (node, i) {
@@ -1206,6 +1292,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
         var item = mkMmItem(node.parent ? 'sub' : 'root', en.label, en.scroll);
         el.appendChild(item); into.appendChild(el);
         node.el = el; node.item = item; el._pheNode = node; item._pheNode = node;
+        node.hierRows = rowsOf(node);
+        item.addEventListener('mouseenter', function () { hierPeek(node, item); });
         /* pre-order keeps _mmItems / _mmHeadings in document order */
         _mmItems.push(item); _mmHeadings.push(en);
         if (!node.kids.length) return;
@@ -1245,6 +1333,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
       var h = kids.scrollHeight;
       pinMinimap(h);
       el.classList.add('open'); _mmOpenKeys[node.key] = true;
+      /* the minimap may have moved: keep the hierarchy panel beside its button */
+      if (_hierFor) hierPlace(MM_HIER.classList.contains('open'));
       void kids.offsetHeight;
       kids.style.maxHeight = h + 'px'; kids.style.opacity = '1';
     } else {
@@ -1400,11 +1490,11 @@ a.phabricator-remarkup-embed-image img{background:white;}
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }
 
-  /* At most three heading levels are listed: the first three that actually
-     occur (h1 + h6 both show; h1 h2 h3 h4 drops h4). */
-  function topLevels(levels) {
-    var seen = levels.filter(function (l, i) { return levels.indexOf(l) === i; }).sort(function (a, b) { return a - b; });
-    return seen.slice(0, 3);
+  /* Heading levels that actually occur, highest first: the first is the
+     long button, the second the short one, deeper ones go in the panel
+     (so h1 + h6 are both buttons). */
+  function levelRanks(levels) {
+    return levels.filter(function (l, i) { return levels.indexOf(l) === i; }).sort(function (a, b) { return a - b; });
   }
 
   function rebuildMinimap() {
@@ -1415,14 +1505,12 @@ a.phabricator-remarkup-embed-image img{background:white;}
          the rendered heading is only used for its position).  The highest
          level present is the top-level "main heading". */
       var pvIdx = 0, ents = matchHeadings();
-      var keep = topLevels(ents.filter(function (en) { return en.li >= 0; }).map(function (en) { return en.level; }));
-      var topLv = keep.length ? keep[0] : 99;
+      var ranks = levelRanks(ents.filter(function (en) { return en.li >= 0; }).map(function (en) { return en.level; }));
       ents.forEach(function (en) {
         var idx = en.h ? pvIdx++ : -1;
         if (en.li < 0) return; /* preview-only (stale render): not in the source */
-        if (keep.indexOf(en.level) < 0) return; /* deeper than the third level */
         list.push({
-          root: en.level === topLv,
+          depth: ranks.indexOf(en.level),
           label: en.h ? headingText(en.h) : plainHeading(en.label),
           top: function () { return entryPreviewTop(en, idx); },
           scroll: function () {
@@ -1436,9 +1524,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
       /* Page mode: the description's main headings (with their sub-headings),
          then each comment with the headings inside it. */
       var absTop = function (el) { return el.getBoundingClientRect().top + window.scrollY; };
-      var hEntry = function (h, root) {
+      var hEntry = function (h, depth) {
         return {
-          root: root, label: headingText(h),
+          depth: depth, label: headingText(h),
           top: function () { return absTop(h); },
           scroll: function () { scrollPageTo(h); }
         };
@@ -1446,11 +1534,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
       var descEl = document.querySelector('.phui-property-list-section .phabricator-remarkup, .phui-document-view .phabricator-remarkup');
       if (descEl) {
         var dhs = visibleHeadings(descEl);
-        var dKeep = topLevels(dhs.map(function (h) { return +h.tagName.charAt(1); }));
-        dhs.forEach(function (h) {
-          var lv = +h.tagName.charAt(1);
-          if (dKeep.indexOf(lv) >= 0) list.push(hEntry(h, lv === dKeep[0]));
-        });
+        var dRanks = levelRanks(dhs.map(function (h) { return +h.tagName.charAt(1); }));
+        dhs.forEach(function (h) { list.push(hEntry(h, dRanks.indexOf(+h.tagName.charAt(1)))); });
       }
       Array.from(document.querySelectorAll('.phui-timeline-event-view')).forEach(function (ev) {
         /* the draft shown in the add-comment preview is not a comment yet */
@@ -1458,13 +1543,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
         var remarkup = ev.querySelector('.phui-timeline-core-content .phabricator-remarkup');
         if (!remarkup) return;
         list.push({
-          root: true, label: (remarkup.innerText || remarkup.textContent || '').trim().split('\n')[0],
+          depth: 0, label: (remarkup.innerText || remarkup.textContent || '').trim().split('\n')[0],
           top: function () { return absTop(ev); },
           scroll: function () { scrollPageTo(ev); }
         });
         var chs = visibleHeadings(remarkup);
-        var cKeep = topLevels(chs.map(function (h) { return +h.tagName.charAt(1); }));
-        chs.forEach(function (h) { if (cKeep.indexOf(+h.tagName.charAt(1)) >= 0) list.push(hEntry(h, false)); });
+        /* the comment is the long button; its own headings start one level down */
+        var cRanks = levelRanks(chs.map(function (h) { return +h.tagName.charAt(1); }));
+        chs.forEach(function (h) { list.push(hEntry(h, 1 + cRanks.indexOf(+h.tagName.charAt(1)))); });
       });
     }
     mmBuild(list);
@@ -1527,6 +1613,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   }
 
   function stopMinimap() {
+    hierHide();
     MM.classList.remove('visible');
     MM_TIP.style.opacity = '0';
     MM._lines.innerHTML = '';
