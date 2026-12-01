@@ -16,7 +16,49 @@ rem ▼ 修改書籤名稱 ▼
 set "BM_NAME=✏Phab Editor"
 rem ▲ 修改書籤名稱 ▲
 
-goto :MAIN
+rem The batch logic comes first and ends with "exit /b", so cmd never
+rem reads (or has to skip over) the bookmarklet and PowerShell data below.
+
+set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS%" set "PS=%ProgramFiles%\PowerShell\7\pwsh.exe"
+if not exist "%PS%" (echo [錯誤] 找不到 PowerShell. & pause & exit /b 1)
+
+cls
+echo.
+echo  ==========================================
+echo    Phabricator-Editor-Plugin 安裝程式
+echo    Support: Chrome / Edge / Firefox
+echo  ==========================================
+echo.
+echo  注意：安裝前會自動強制關閉選擇的瀏覽器
+echo.
+echo       安裝完成後會自動重新開啟
+echo.
+echo    請選擇要安裝的瀏覽器：
+echo.
+echo      1. Google Chrome
+echo      2. Microsoft Edge
+echo      3. Mozilla Firefox
+echo      4. 全部瀏覽器
+echo.
+choice /c 1234 /n /m "  輸入數字 (1-4)："
+set "BM_CHOICE=%ERRORLEVEL%"
+set "BAT_PATH=%~f0"
+
+echo.
+echo  安裝中，請稍候...
+echo.
+
+%PS% -ExecutionPolicy Bypass -NoProfile -Command "$f=[IO.File]::ReadAllLines($env:BAT_PATH,[Text.Encoding]::UTF8); $s=[Array]::IndexOf($f,'rem :::PS_START:::'); $e=[Array]::IndexOf($f,'rem :::PS_END:::'); [IO.File]::WriteAllLines($env:TEMP+'\bm_install.ps1',$f[($s+1)..($e-1)],[Text.UTF8Encoding]::new($true))"
+
+%PS% -ExecutionPolicy Bypass -NoProfile -File "%TEMP%\bm_install.ps1"
+
+del "%TEMP%\bm_install.ps1" 2>nul
+
+echo.
+pause
+endlocal
+exit /b 0
 
 rem :::URL_START:::
 javascript:void(0); rem placeholder - replaced by convert.py with the real bookmarklet
@@ -326,44 +368,3 @@ if ($installedBrowsers.Count -gt 0) {
 }
 Write-Host ""
 rem :::PS_END:::
-
-:MAIN
-set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-if not exist "%PS%" set "PS=%ProgramFiles%\PowerShell\7\pwsh.exe"
-if not exist "%PS%" (echo [錯誤] 找不到 PowerShell. & pause & exit /b 1)
-
-cls
-echo.
-echo  ==========================================
-echo    Phabricator-Editor-Plugin 安裝程式
-echo    Support: Chrome / Edge / Firefox
-echo  ==========================================
-echo.
-echo  注意：安裝前會自動強制關閉選擇的瀏覽器
-echo.
-echo       安裝完成後會自動重新開啟
-echo.
-echo    請選擇要安裝的瀏覽器：
-echo.
-echo      1. Google Chrome
-echo      2. Microsoft Edge
-echo      3. Mozilla Firefox
-echo      4. 全部瀏覽器
-echo.
-choice /c 1234 /n /m "  輸入數字 (1-4)："
-set "BM_CHOICE=%ERRORLEVEL%"
-set "BAT_PATH=%~f0"
-
-echo.
-echo  安裝中，請稍候...
-echo.
-
-%PS% -ExecutionPolicy Bypass -NoProfile -Command "$f=[IO.File]::ReadAllLines($env:BAT_PATH,[Text.Encoding]::UTF8); $s=($f|Select-String -SimpleMatch 'rem :::PS_START:::' | Select-Object -First 1).LineNumber; $e=($f|Select-String -SimpleMatch 'rem :::PS_END:::' | Select-Object -First 1).LineNumber; [IO.File]::WriteAllLines($env:TEMP+'\bm_install.ps1',$f[$s..($e-2)],[Text.UTF8Encoding]::new($true))"
-
-%PS% -ExecutionPolicy Bypass -NoProfile -File "%TEMP%\bm_install.ps1"
-
-del "%TEMP%\bm_install.ps1" 2>nul
-
-echo.
-pause
-endlocal

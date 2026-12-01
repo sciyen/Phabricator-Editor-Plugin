@@ -102,7 +102,11 @@ def update_bat_bookmarklet(template_path, output_path, bookmarklet, version):
         msg = 'Could not find BM_NAME line in install-bookmarklet.bat'
         raise RuntimeError(msg)
 
-    output_path.write_text('\n'.join(updated_lines) + '\n', encoding='utf-8')
+    # cmd.exe needs CRLF line endings: with LF-only lines (what write_text
+    # produced on the Linux release runner) and UTF-8 text, cmd's label search
+    # for "goto" and its line reader get out of step and the installer prints
+    # garbage.  Write the bytes explicitly so every OS produces the same file.
+    output_path.write_bytes(('\r\n'.join(updated_lines) + '\r\n').encode('utf-8'))
 
 
 def main():
