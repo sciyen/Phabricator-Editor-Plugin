@@ -6,7 +6,8 @@ javascript: (function () {
   var $ = {
     active: false, lpct: 50, drag: false, mergeBase: '',
     remarkEl: null, previewEl: null, isMulti: false, backdrop: null, syncer: null,
-    activeTA: null, savedScrollY: 0, syntaxEnabled: true, selHighlight: null, autoPreview: true
+    activeTA: null, savedScrollY: 0, syntaxEnabled: true, selHighlight: null, autoPreview: true,
+    assistBar: null, bdRO: null
   };
   var PAGE = window.location.href;
 
@@ -285,25 +286,45 @@ a.phabricator-remarkup-embed-image img{background:white;}
       'position:fixed;top:' + pt + 'px;bottom:0;left:' + $.lpct + '%;transform:translateX(-50%);' +
       'width:7px;z-index:999998;background:' + DVBG + ';display:block;');
   }
-  function updateSplit(pct) {
-    $.lpct = Math.max(15, Math.min(85, pct));
-    if ($.active) {
-      if ($.remarkEl) applyLeft($.remarkEl);
-      if ($.previewEl) applyRight($.previewEl);
-      applyDivider();
-      positionMinimap();
-    }
+  /* Changing a pane's width rewraps its text, so a fixed scrollTop lands on a
+     different line afterwards.  Remember where the editor was (as a fraction
+     of its scroll range), relayout, then put the editor back there and
+     realign the preview to it. */
+  function editorScrollFraction() {
+    var ta = $.activeTA; if (!ta) return null;
+    var max = ta.scrollHeight - ta.clientHeight;
+    return max > 0 ? ta.scrollTop / max : 0;
   }
-  window.addEventListener('resize', function () {
+  function relayoutPanes(frac) {
     if (!$.active) return;
+    if (frac === undefined) frac = editorScrollFraction();
     if ($.remarkEl) applyLeft($.remarkEl);
     if ($.previewEl) applyRight($.previewEl);
     applyDivider();
     positionMinimap();
+    var ta = $.activeTA;
+    if (frac == null || !ta) return;
+    ta.scrollTop = frac * Math.max(0, ta.scrollHeight - ta.clientHeight);
+    if ($.syncer) $.syncer.syncFromEditor();
+  }
+  function updateSplit(pct, frac) {
+    $.lpct = Math.max(15, Math.min(85, pct));
+    relayoutPanes(frac);
+  }
+  /* By the time 'resize' fires the text has already rewrapped, so use the
+     fraction recorded on the editor's last scroll instead of measuring now. */
+  var _lastEdFrac = null;
+  window.addEventListener('resize', function () {
+    relayoutPanes(_lastEdFrac != null ? _lastEdFrac : undefined);
   });
 
   /* ════════════════════════════════════════════════════════════
-     SCROLL SYNC — simple ratio (indirect preview reference)
+     SCROLL SYNC — piecewise-linear between matching headings
+     A single whole-document ratio drifts wherever the source and the
+     rendered output have different heights (images, tables, code blocks).
+     Instead, every `=` heading that exists on both sides is an anchor, and
+     scroll positions are interpolated between neighbouring anchors.  With no
+     matched headings this degrades to the old whole-document ratio.
      ════════════════════════════════════════════════════════════ */
   function ScrollSyncer(ta) {
     var self = this;
@@ -313,23 +334,105 @@ a.phabricator-remarkup-embed-image img{background:white;}
     var _lockedBySelection = false;
     var _selLockCleanup = null;
     function pv() { return $.previewEl; }
-    ta.addEventListener('scroll', function () {
-      var p = pv(); if (!p || previewDriving || _lockedBySelection) return;
+
+    /* Hidden copy of the textarea text, laid out exactly like the backdrop,
+       used to measure where a source line sits in textarea scroll space. */
+    var mirror = document.createElement('div');
+    mirror.className = 'phe-bd';
+    mirror.setAttribute('aria-hidden', 'true');
+    mirror.style.visibility = 'hidden';
+    ta.parentElement.insertBefore(mirror, ta);
+
+    var cache = null; /* { sig, pvEl, ta: [], pv: [], lineY: {li: y} } */
+    function signature(p) {
+      return ta.value.length + '|' + ta.scrollHeight + '|' + ta.clientHeight + '|' + ta.clientWidth + '|' +
+        p.scrollHeight + '|' + p.clientHeight + '|' + p.clientWidth;
+    }
+    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function measureLines(lis) {
+      var want = Object.create(null);
+      lis.forEach(function (li) { want[li] = true; });
+      syncBackdropStyles(ta, mirror, $.assistBar);
+      mirror.innerHTML = ta.value.split('\n').map(function (line, li) {
+        return want[li] ? '<span data-li="' + li + '">' + esc(line) + '</span>' : esc(line);
+      }).join('\n') + '\n';
+      var out = Object.create(null);
+      Array.prototype.forEach.call(mirror.querySelectorAll('span[data-li]'), function (sp) {
+        out[sp.getAttribute('data-li')] = sp.offsetTop;
+      });
+      mirror.innerHTML = '';
+      return out;
+    }
+    function anchors() {
+      var p = pv(); if (!p) return null;
+      var sig = signature(p);
+      if (cache && cache.sig === sig && cache.pvEl === p) return cache;
+      var taMax = Math.max(0, ta.scrollHeight - ta.clientHeight);
+      var pvMax = Math.max(0, p.scrollHeight - p.clientHeight);
+      var entries = matchHeadings().filter(function (en) { return en.li >= 0; });
+      var lineY = measureLines(entries.map(function (en) { return en.li; }));
+      var A = [0], B = [0];
+      entries.forEach(function (en) {
+        if (!en.h) return;
+        var y = lineY[en.li], q = pvContentTop(en.h);
+        if (y == null || q == null) return;
+        /* keep anchors strictly increasing on both sides and inside the range */
+        if (y <= A[A.length - 1] || q <= B[B.length - 1] || y >= taMax || q >= pvMax) return;
+        A.push(y); B.push(q);
+      });
+      A.push(taMax); B.push(pvMax);
+      cache = { sig: sig, pvEl: p, ta: A, pv: B, lineY: lineY };
+      return cache;
+    }
+    function interp(v, from, to) {
+      for (var i = 0; i < from.length - 1; i++) {
+        if (v <= from[i + 1]) {
+          var span = from[i + 1] - from[i];
+          var t = span > 0 ? (v - from[i]) / span : 0;
+          return to[i] + Math.max(0, Math.min(1, t)) * (to[i + 1] - to[i]);
+        }
+      }
+      return to[to.length - 1];
+    }
+    function holdEditor() {
       editorDriving = true; clearTimeout(edLock);
       edLock = setTimeout(function () { editorDriving = false; }, LOCK_MS);
-      var r = ta.scrollTop / Math.max(1, ta.scrollHeight - ta.clientHeight);
-      p.scrollTop = r * (p.scrollHeight - p.clientHeight);
-    });
+    }
+    function previewTopForEditor() {
+      var a = anchors(); return a ? interp(ta.scrollTop, a.ta, a.pv) : null;
+    }
+
+    function onEditorScroll() {
+      var p = pv(); if (!p || previewDriving || _lockedBySelection) return;
+      holdEditor();
+      var t = previewTopForEditor();
+      if (t != null) p.scrollTop = t;
+    }
+    ta.addEventListener('scroll', onEditorScroll);
     /* Use capture-phase listener on document so it works regardless of which
        DOM node is the current preview (survives Phabricator DOM replacement). */
     function onPreviewScroll(e) {
       var p = pv(); if (!p || e.target !== p || editorDriving) return;
       previewDriving = true; clearTimeout(pvLock);
       pvLock = setTimeout(function () { previewDriving = false; }, LOCK_MS);
-      var r = p.scrollTop / Math.max(1, p.scrollHeight - p.clientHeight);
-      ta.scrollTop = r * (ta.scrollHeight - ta.clientHeight);
+      var a = anchors(); if (!a) return;
+      ta.scrollTop = interp(p.scrollTop, a.pv, a.ta);
     }
     document.addEventListener('scroll', onPreviewScroll, true);
+    /* Align the preview to the editor's current position (e.g. after the
+       preview re-renders or the panes are resized). */
+    self.syncFromEditor = function () {
+      var p = pv(); if (!p) return;
+      holdEditor();
+      var t = previewTopForEditor();
+      if (t != null) p.scrollTop = t;
+    };
+    /* Preview scroll position that corresponds to source line `li`, or null
+       when that line is not a measured heading line. */
+    self.previewTopForLine = function (li) {
+      var a = anchors(); if (!a || a.lineY[li] == null) return null;
+      return interp(Math.min(a.lineY[li], a.ta[a.ta.length - 1]), a.ta, a.pv);
+    };
     /* Lock editor→preview sync; resume automatically on next user wheel/touch scroll */
     self.lockEditorSync = function () {
       _lockedBySelection = true;
@@ -342,11 +445,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
         window.removeEventListener('touchmove', unlock, true);
       };
     };
-    self.invalidate = function () { };
+    self.invalidate = function () { cache = null; };
     self.destroy = function () {
       clearTimeout(edLock); clearTimeout(pvLock);
       if (_selLockCleanup) { _selLockCleanup(); _selLockCleanup = null; }
+      ta.removeEventListener('scroll', onEditorScroll);
       document.removeEventListener('scroll', onPreviewScroll, true);
+      if (mirror.parentElement) mirror.parentElement.removeChild(mirror);
+      cache = null;
     };
   }
 
@@ -613,7 +719,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
         div.addEventListener('click', (function (el) { return function (e) {
           e.stopPropagation();
           if (inEditMode && $.previewEl) {
-            $.previewEl.scrollTo({ top: Math.max(0, el.offsetTop - 20), behavior: 'smooth' });
+            var t = pvContentTop(el);
+            if (t != null) $.previewEl.scrollTo({ top: Math.max(0, t - 20), behavior: 'smooth' });
           } else {
             el.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
@@ -671,64 +778,118 @@ a.phabricator-remarkup-embed-image img{background:white;}
     return item;
   }
 
+  /* ── Edit-mode heading model ──
+     Pairs each `=` heading in the editor source with its rendered <h*> in the
+     preview, in document order.  Shared by the minimap and the scroll syncer. */
+  var PV_H_SEL = 'h1,h2,h3,h4,h5,h6';
+
+  /* Reduce a heading to comparable text: rendered <h*> text drops remarkup
+     markup (**bold**, [[link|text]], `mono`, …) that the source still has. */
+  function normHeading(s) {
+    return (s || '')
+      .replace(/\[\[[^|\]]*\|([^\]]*)\]\]/g, '$1')
+      .replace(/[*\/_~!`#\[\]{}()|=]+/g, '')
+      .replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  /* `= Heading =` lines in the source, skipping fenced code blocks. */
+  function scanSourceHeadings(text) {
+    var out = [], inFence = false, eqRe = /^(={1,6})\s*(.*?)\s*=*\s*$/;
+    text.split('\n').forEach(function (line, li) {
+      if (/^\s*```/.test(line)) { inFence = !inFence; return; }
+      if (inFence) return;
+      var m = eqRe.exec(line);
+      if (!m || !m[2].trim()) return;
+      out.push({ level: m[1].length, label: m[2].trim(), li: li });
+    });
+    return out;
+  }
+
+  /* Returns entries in document order: { level, label, li, h }.
+     li = source line (-1 for preview-only headings), h = rendered heading
+     element (null when the preview has not caught up with the source yet).
+     When the source and preview have the same heading outline they are paired
+     by position, so duplicate or formatted titles still map correctly;
+     otherwise each source heading is matched to the next preview heading with
+     the same normalised text (levels may be offset). */
+  function matchHeadings() {
+    var pv = $.previewEl, ta = $.activeTA;
+    var src = ta ? scanSourceHeadings(ta.value) : [];
+    var pvHs = pv ? Array.from(pv.querySelectorAll(PV_H_SEL)) : [];
+    var pvLv = pvHs.map(function (h) { return +h.tagName.charAt(1); });
+    /* Phabricator may render `= x =` one level deeper (h2, h1 being the page
+       title), so compare the outline shape up to a constant level offset. */
+    var dLv = src.length && pvHs.length ? pvLv[0] - src[0].level : 0;
+    var sameShape = src.length === pvHs.length &&
+      src.every(function (s, i) { return pvLv[i] - s.level === dLv; });
+    var pvNorm = sameShape ? null : pvHs.map(function (h) { return normHeading(h.textContent); });
+    var entries = [], j = 0;
+    function pvOnly(idx) {
+      return { level: pvLv[idx], label: (pvHs[idx].textContent || '').split('\n')[0].trim(), li: -1, h: pvHs[idx] };
+    }
+    src.forEach(function (s, i) {
+      var k = -1;
+      if (sameShape) k = i;
+      else {
+        var want = normHeading(s.label);
+        for (var c = j; c < pvHs.length; c++) {
+          if (pvNorm[c] === want) { k = c; break; }
+        }
+      }
+      if (k < 0) { entries.push({ level: s.level, label: s.label, li: s.li, h: null }); return; }
+      for (; j < k; j++) entries.push(pvOnly(j));
+      entries.push({ level: s.level, label: s.label, li: s.li, h: pvHs[k] });
+      j = k + 1;
+    });
+    for (; j < pvHs.length; j++) entries.push(pvOnly(j));
+    return entries;
+  }
+
+  /* Top of `el` in the preview's scroll coordinates.  Unlike offsetTop this
+     does not depend on which ancestor is the offsetParent.  Returns null when
+     the element is no longer inside the preview (re-rendered away). */
+  function pvContentTop(el) {
+    var pv = $.previewEl;
+    if (!pv || !el || !pv.contains(el)) return null;
+    return el.getBoundingClientRect().top - pv.getBoundingClientRect().top - pv.clientTop + pv.scrollTop;
+  }
+
+  /* Preview scroll target for a minimap entry, or null if it can't be placed. */
+  function entryPreviewTop(en, idx) {
+    var pv = $.previewEl; if (!pv) return null;
+    var h = en.h;
+    /* The preview may have been re-rendered since the minimap was built. */
+    if (h && !pv.contains(h)) h = pv.querySelectorAll(PV_H_SEL)[idx] || null;
+    if (h) return pvContentTop(h);
+    /* Not rendered yet: place it between the surrounding matched headings. */
+    if (en.li >= 0 && $.syncer) {
+      var t = $.syncer.previewTopForLine(en.li);
+      if (t != null) return t;
+    }
+    if (en.li >= 0 && $.activeTA) {
+      var lines = Math.max(1, $.activeTA.value.split('\n').length - 1);
+      return (en.li / lines) * Math.max(0, pv.scrollHeight - pv.clientHeight);
+    }
+    return null;
+  }
+
   function rebuildMinimap() {
     MM._lines.innerHTML = ''; _mmItems = []; _mmHeadings = [];
     if ($.active && $.previewEl) {
-      /* Edit mode: headings from textarea == syntax (preserves order) + preview DOM fallback */
-      var seenLabels = Object.create(null);
-      var eqRe = /^(={1,6})\s*(.*?)\s*=*\s*$/;
-      if ($.activeTA) {
-        var taLines = $.activeTA.value.split('\n');
-        var totalTaLines = taLines.length;
-        taLines.forEach(function (line, li) {
-          var m = eqRe.exec(line);
-          if (!m) return;
-          var level = m[1].length;
-          var label = m[2].trim();
-          if (!label || seenLabels[label]) return;
-          seenLabels[label] = true;
-          var lineFrac = li / Math.max(1, totalTaLines - 1);
-          /* Try to find matching rendered heading for accurate scroll */
-          var previewH = null;
-          var hCands = Array.from($.previewEl.querySelectorAll('h' + level));
-          for (var ci = 0; ci < hCands.length; ci++) {
-            if ((hCands[ci].textContent || '').split('\n')[0].trim() === label) {
-              previewH = hCands[ci]; break;
-            }
-          }
-          var item, trackEl;
-          if (previewH) {
-            item = mkMmItem('h' + level, label, (function (h) { return function () {
-              $.previewEl.scrollTo({ top: Math.max(0, h.offsetTop - 20), behavior: 'smooth' });
-            }; })(previewH));
-            trackEl = previewH;
-            item._pheHierEl = previewH;
-          } else {
-            item = mkMmItem('h' + level, label, (function (frac) { return function () {
-              var ms = $.previewEl.scrollHeight - $.previewEl.clientHeight;
-              $.previewEl.scrollTo({ top: Math.max(0, frac * ms), behavior: 'smooth' });
-            }; })(lineFrac));
-            trackEl = (function (frac) {
-              return { get offsetTop() { return Math.round(frac * ($.previewEl ? $.previewEl.scrollHeight : 0)); } };
-            })(lineFrac);
-            item._pheHierEl = null;
-            item._pheLevel = level;
-            item._pheTaLineIdx = li;
-          }
-          MM._lines.appendChild(item);
-          _mmItems.push(item); _mmHeadings.push(trackEl);
+      /* Edit mode: source `=` headings in order, paired with rendered headings */
+      var pvIdx = 0;
+      matchHeadings().forEach(function (en) {
+        var idx = en.h ? pvIdx++ : -1;
+        var item = mkMmItem('h' + en.level, en.label, function () {
+          var t = entryPreviewTop(en, idx);
+          if (t == null) return;
+          $.previewEl.scrollTo({ top: Math.max(0, t - 20), behavior: 'smooth' });
         });
-      }
-      /* Add any preview headings not already matched by textarea scan */
-      Array.from($.previewEl.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach(function (h) {
-        var label = (h.textContent || '').split('\n')[0].trim();
-        if (seenLabels[label]) return;
-        seenLabels[label] = true;
-        var item = mkMmItem(h.tagName.toLowerCase(), label, function () {
-          $.previewEl.scrollTo({ top: Math.max(0, h.offsetTop - 20), behavior: 'smooth' });
-        });
-        item._pheHierEl = h;
-        MM._lines.appendChild(item); _mmItems.push(item); _mmHeadings.push(h);
+        item._pheHierEl = en.h;
+        if (!en.h) { item._pheLevel = en.level; item._pheTaLineIdx = en.li; }
+        MM._lines.appendChild(item);
+        _mmItems.push(item);
+        _mmHeadings.push({ top: function () { return entryPreviewTop(en, idx); } });
       });
     } else {
       /* Page mode: headings from description + comments from timeline */
@@ -769,7 +930,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     var active = 0;
     if ($.active && $.previewEl) {
       var st = $.previewEl.scrollTop + 60;
-      _mmHeadings.forEach(function (h, i) { if (h.offsetTop <= st) active = i; });
+      _mmHeadings.forEach(function (h, i) { var t = h.top(); if (t != null && t <= st) active = i; });
     } else {
       var st = window.scrollY + 60;
       _mmHeadings.forEach(function (h, i) {
@@ -781,6 +942,11 @@ a.phabricator-remarkup-embed-image img{background:white;}
   }
 
   function schedRebuild(d) { clearTimeout(_mmRebuildTimer); _mmRebuildTimer = setTimeout(rebuildMinimap, d || 400); }
+  /* Preview content changed: heading positions used for scroll sync are stale. */
+  function onPreviewMutated() {
+    if ($.syncer) $.syncer.invalidate();
+    schedRebuild(250);
+  }
 
   function startMinimap() {
     /* Position first, then show; rAF ensures layout is applied */
@@ -793,7 +959,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       MM._up.onclick = function () { $.previewEl.scrollTo({ top: 0, behavior: 'smooth' }); };
       MM._dn.onclick = function () { $.previewEl.scrollTo({ top: $.previewEl.scrollHeight, behavior: 'smooth' }); };
       $.previewEl.addEventListener('scroll', updateMinimapActive);
-      _mmMO = new MutationObserver(function () { schedRebuild(250); });
+      _mmMO = new MutationObserver(onPreviewMutated);
       _mmMO.observe($.previewEl, { childList: true, subtree: true });
     } else {
       MM._up.onclick = function () { window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -1222,7 +1388,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
     var hl = $.backdrop ? $.backdrop.querySelector('#_PHE_HL') : null;
     if (!hl) return;
     if (hl._pheBdAnim) { try { hl._pheBdAnim.cancel(); } catch(e){} hl._pheBdAnim = null; }
-    hl.style.transform = 'translateY(0px)';
+    /* Start from the current scroll offset so the manual-transform fallback
+       stays aligned until the next scroll event. */
+    hl.style.transform = 'translateY(-' + ta.scrollTop + 'px)';
     if (typeof ScrollTimeline === 'undefined') return;
     var maxScroll = ta.scrollHeight - ta.clientHeight;
     if (maxScroll <= 0) return;
@@ -1232,6 +1400,34 @@ a.phabricator-remarkup-embed-image img{background:white;}
         { fill: 'both', timeline: new ScrollTimeline({ source: ta, axis: 'block' }) }
       );
     } catch(e) { /* textarea may not be a valid scroll source in this browser */ }
+  }
+
+  /* The backdrop copies the textarea's metrics once, and the scroll animation
+     bakes in the scroll range at creation time.  Whenever the textarea's box
+     changes (split drag, Half/Full, window resize, scrollbar appearing, the
+     assist bar wrapping) both go stale and the highlight drifts away from the
+     text, so re-copy the metrics and rebuild the animation. */
+  function refreshBackdropLayout(ta) {
+    if (!ta) return;
+    if ($.backdrop) syncBackdropStyles(ta, $.backdrop, $.assistBar);
+    if ($.selHighlight) {
+      syncBackdropStyles(ta, $.selHighlight, $.assistBar);
+      $.selHighlight.scrollTop = ta.scrollTop;
+    }
+    setupBackdropScrollAnim(ta);
+  }
+  function watchBackdropLayout(ta) {
+    unwatchBackdropLayout();
+    if (typeof ResizeObserver === 'undefined') return;
+    var raf = 0;
+    $.bdRO = new ResizeObserver(function () {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(function () { refreshBackdropLayout(ta); });
+    });
+    $.bdRO.observe(ta);
+  }
+  function unwatchBackdropLayout() {
+    if ($.bdRO) { $.bdRO.disconnect(); $.bdRO = null; }
   }
   function findPreviewBtnInContainer() { if (!$.remarkEl) return null; var b = $.remarkEl.querySelector('div.fa-eye'); return b ? b.parentElement : null; }
   function getActivePreviewEl(form) {
@@ -1261,7 +1457,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
         if ($.previewEl) $.previewEl.removeAttribute('style');
         $.previewEl = nextPv;
         if (_mmMO) { _mmMO.disconnect(); }
-        _mmMO = new MutationObserver(function () { schedRebuild(250); });
+        _mmMO = new MutationObserver(onPreviewMutated);
         _mmMO.observe($.previewEl, { childList: true, subtree: true });
         schedRebuild(300);
       }
@@ -1269,6 +1465,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
       if (!$.previewEl) return;
 
       applyRight($.previewEl);
+
+      /* Normal case: heading-anchored mapping, same as live scrolling. */
+      if (ta.scrollHeight - ta.clientHeight > 1 && $.syncer) {
+        $.syncer.invalidate();
+        $.syncer.syncFromEditor();
+        focusNoScroll(ta);
+        return;
+      }
 
       var taRange = Math.max(1, ta.scrollHeight - ta.clientHeight);
       var ratio = ta.scrollTop / taRange;
@@ -1330,7 +1534,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
           applyRight($.previewEl);
           $.previewEl.addEventListener('scroll', updateMinimapActive);
           if (_mmMO) _mmMO.disconnect();
-          _mmMO = new MutationObserver(function () { schedRebuild(250); });
+          _mmMO = new MutationObserver(onPreviewMutated);
           _mmMO.observe($.previewEl, { childList: true, subtree: true });
         }
         schedRebuild(350);
@@ -1405,13 +1609,33 @@ a.phabricator-remarkup-embed-image img{background:white;}
   });
 
   var DIV = document.createElement('div'); DIV.id = '_PHE_DIV'; document.body.appendChild(DIV);
-  DIV.addEventListener('mousedown', function (e) { $.drag = true; DIV.classList.add('drag'); e.preventDefault(); });
-  document.addEventListener('mousemove', function (e) { if (!$.drag) return; updateSplit((e.clientX / window.innerWidth) * 100); });
-  document.addEventListener('mouseup', function () { if ($.drag) { $.drag = false; DIV.classList.remove('drag'); } });
+  /* The editor position is captured once at drag start and restored after
+     every step, so it does not accumulate rounding drift while dragging.
+     Relayout is throttled to one per frame. */
+  var _dragFrac = null, _dragRaf = 0, _dragX = 0;
+  DIV.addEventListener('mousedown', function (e) {
+    $.drag = true; DIV.classList.add('drag'); e.preventDefault();
+    _dragFrac = editorScrollFraction();
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!$.drag) return;
+    _dragX = e.clientX;
+    if (_dragRaf) return;
+    _dragRaf = requestAnimationFrame(function () {
+      _dragRaf = 0;
+      if ($.drag) updateSplit((_dragX / window.innerWidth) * 100, _dragFrac);
+    });
+  });
+  document.addEventListener('mouseup', function () {
+    if (!$.drag) return;
+    $.drag = false; DIV.classList.remove('drag');
+    if (_dragRaf) { cancelAnimationFrame(_dragRaf); _dragRaf = 0; updateSplit((_dragX / window.innerWidth) * 100, _dragFrac); }
+    _dragFrac = null;
+  });
 
   document.getElementById('_PHE_HALF').addEventListener('click', function () {
     _half = !_half; this.textContent = _half ? '⇔ Full' : '⇔ Half';
-    if ($.active) { if ($.remarkEl) applyLeft($.remarkEl); if ($.previewEl) applyRight($.previewEl); applyDivider(); positionMinimap(); }
+    relayoutPanes();
   });
 
   /* Measure the actual 'normal' line-height for a textarea's font.
@@ -1514,6 +1738,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
       $.backdrop.style.display = $.syntaxEnabled ? '' : 'none';
       var h = document.getElementById('_PHE_HL');
       if (h) h.innerHTML = hlText($.activeTA.value);
+      /* The box may have changed while the backdrop was hidden. */
+      if ($.syntaxEnabled) refreshBackdropLayout($.activeTA);
     }
   });
 
@@ -1764,6 +1990,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
         if (!$._hadMono) {
           ta.classList.add('PhabricatorMonospaced');
         }
+        $.assistBar = bars[bars.length - 1];
         $.backdrop = document.createElement('div');
         $.backdrop.className = 'phe-bd';
         $.backdrop.innerHTML = '<div id="_PHE_HL" style="will-change:transform"></div>';
@@ -1782,8 +2009,10 @@ a.phabricator-remarkup-embed-image img{background:white;}
         });
         ta.dispatchEvent(new Event('input'));
         setupBackdropScrollAnim(ta);
+        watchBackdropLayout(ta);
         ta.addEventListener('scroll', function () {
           var st = ta.scrollTop;
+          _lastEdFrac = editorScrollFraction();
           /* Backdrop: use ScrollTimeline animation when available (compositor thread,
              zero lag); otherwise fall back to manual transform (1-frame lag). */
           if ($.backdrop) {
@@ -1824,7 +2053,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
       this.textContent = '← Back'; this.classList.add('on');
     } else {
       if ($.syncer) { $.syncer.destroy(); $.syncer = null; }
-      $.activeTA = null;
+      unwatchBackdropLayout();
+      $.activeTA = null; $.assistBar = null; _lastEdFrac = null;
       clearTimeout(_pvTimer);
       stopPreviewWait();
       stopMinimap();
