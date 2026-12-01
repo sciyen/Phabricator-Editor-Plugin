@@ -6,7 +6,8 @@ javascript: (function () {
   var $ = {
     active: false, lpct: 50, drag: false, mergeBase: '',
     remarkEl: null, previewEl: null, isMulti: false, backdrop: null, syncer: null,
-    activeTA: null, savedScrollY: 0, syntaxEnabled: true, selHighlight: null, autoPreview: true
+    activeTA: null, savedScrollY: 0, syntaxEnabled: true, selHighlight: null, autoPreview: true,
+    assistBar: null, bdRO: null
   };
   var PAGE = window.location.href;
 
@@ -1222,7 +1223,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
     var hl = $.backdrop ? $.backdrop.querySelector('#_PHE_HL') : null;
     if (!hl) return;
     if (hl._pheBdAnim) { try { hl._pheBdAnim.cancel(); } catch(e){} hl._pheBdAnim = null; }
-    hl.style.transform = 'translateY(0px)';
+    /* Start from the current scroll offset so the manual-transform fallback
+       stays aligned until the next scroll event. */
+    hl.style.transform = 'translateY(-' + ta.scrollTop + 'px)';
     if (typeof ScrollTimeline === 'undefined') return;
     var maxScroll = ta.scrollHeight - ta.clientHeight;
     if (maxScroll <= 0) return;
@@ -1232,6 +1235,34 @@ a.phabricator-remarkup-embed-image img{background:white;}
         { fill: 'both', timeline: new ScrollTimeline({ source: ta, axis: 'block' }) }
       );
     } catch(e) { /* textarea may not be a valid scroll source in this browser */ }
+  }
+
+  /* The backdrop copies the textarea's metrics once, and the scroll animation
+     bakes in the scroll range at creation time.  Whenever the textarea's box
+     changes (split drag, Half/Full, window resize, scrollbar appearing, the
+     assist bar wrapping) both go stale and the highlight drifts away from the
+     text, so re-copy the metrics and rebuild the animation. */
+  function refreshBackdropLayout(ta) {
+    if (!ta) return;
+    if ($.backdrop) syncBackdropStyles(ta, $.backdrop, $.assistBar);
+    if ($.selHighlight) {
+      syncBackdropStyles(ta, $.selHighlight, $.assistBar);
+      $.selHighlight.scrollTop = ta.scrollTop;
+    }
+    setupBackdropScrollAnim(ta);
+  }
+  function watchBackdropLayout(ta) {
+    unwatchBackdropLayout();
+    if (typeof ResizeObserver === 'undefined') return;
+    var raf = 0;
+    $.bdRO = new ResizeObserver(function () {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(function () { refreshBackdropLayout(ta); });
+    });
+    $.bdRO.observe(ta);
+  }
+  function unwatchBackdropLayout() {
+    if ($.bdRO) { $.bdRO.disconnect(); $.bdRO = null; }
   }
   function findPreviewBtnInContainer() { if (!$.remarkEl) return null; var b = $.remarkEl.querySelector('div.fa-eye'); return b ? b.parentElement : null; }
   function getActivePreviewEl(form) {
@@ -1514,6 +1545,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
       $.backdrop.style.display = $.syntaxEnabled ? '' : 'none';
       var h = document.getElementById('_PHE_HL');
       if (h) h.innerHTML = hlText($.activeTA.value);
+      /* The box may have changed while the backdrop was hidden. */
+      if ($.syntaxEnabled) refreshBackdropLayout($.activeTA);
     }
   });
 
@@ -1764,6 +1797,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
         if (!$._hadMono) {
           ta.classList.add('PhabricatorMonospaced');
         }
+        $.assistBar = bars[bars.length - 1];
         $.backdrop = document.createElement('div');
         $.backdrop.className = 'phe-bd';
         $.backdrop.innerHTML = '<div id="_PHE_HL" style="will-change:transform"></div>';
@@ -1782,6 +1816,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
         });
         ta.dispatchEvent(new Event('input'));
         setupBackdropScrollAnim(ta);
+        watchBackdropLayout(ta);
         ta.addEventListener('scroll', function () {
           var st = ta.scrollTop;
           /* Backdrop: use ScrollTimeline animation when available (compositor thread,
@@ -1824,7 +1859,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
       this.textContent = '← Back'; this.classList.add('on');
     } else {
       if ($.syncer) { $.syncer.destroy(); $.syncer = null; }
-      $.activeTA = null;
+      unwatchBackdropLayout();
+      $.activeTA = null; $.assistBar = null;
       clearTimeout(_pvTimer);
       stopPreviewWait();
       stopMinimap();
