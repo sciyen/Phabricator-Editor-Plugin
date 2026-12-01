@@ -811,14 +811,17 @@ a.phabricator-remarkup-embed-image img{background:white;}
      When the source and preview have the same heading outline they are paired
      by position, so duplicate or formatted titles still map correctly;
      otherwise each source heading is matched to the next preview heading with
-     the same level and normalised text. */
+     the same normalised text (levels may be offset). */
   function matchHeadings() {
     var pv = $.previewEl, ta = $.activeTA;
     var src = ta ? scanSourceHeadings(ta.value) : [];
     var pvHs = pv ? Array.from(pv.querySelectorAll(PV_H_SEL)) : [];
     var pvLv = pvHs.map(function (h) { return +h.tagName.charAt(1); });
+    /* Phabricator may render `= x =` one level deeper (h2, h1 being the page
+       title), so compare the outline shape up to a constant level offset. */
+    var dLv = src.length && pvHs.length ? pvLv[0] - src[0].level : 0;
     var sameShape = src.length === pvHs.length &&
-      src.every(function (s, i) { return s.level === pvLv[i]; });
+      src.every(function (s, i) { return pvLv[i] - s.level === dLv; });
     var pvNorm = sameShape ? null : pvHs.map(function (h) { return normHeading(h.textContent); });
     var entries = [], j = 0;
     function pvOnly(idx) {
@@ -830,7 +833,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       else {
         var want = normHeading(s.label);
         for (var c = j; c < pvHs.length; c++) {
-          if (pvLv[c] === s.level && pvNorm[c] === want) { k = c; break; }
+          if (pvNorm[c] === want) { k = c; break; }
         }
       }
       if (k < 0) { entries.push({ level: s.level, label: s.label, li: s.li, h: null }); return; }
