@@ -8,7 +8,7 @@
 - Fix: the minimap in **Add comment** and **Edit comment** listed a phantom "Event Timeline" heading (a screen-reader-only heading Phabricator puts in every timeline) and, for Add comment, put every heading at the top because Phabricator keeps the preview panel hidden until there is text. Hidden headings are ignored, the preview panel is kept visible while editing, and the inline preview is taken from the editor's own container. In page mode, the draft in the comment preview is no longer listed as a comment.
 - Fix: **View** mode showed an empty pane for comment editors — their preview sits inside the editor container, which View mode hides.
 - Fix: minimap jumps on the page landed under the toolbar; they now stop just below it. The minimap is no longer rebuilt by the plugin's own UI changes.
-- The minimap buttons are centred under the up / down arrows, and at most three heading levels are listed — the first three that occur (`h1` + `h6` still both show).
+- The minimap shows two levels of buttons — the first two heading levels that occur (`h1` + `h6` are both buttons). When a document has deeper headings, hovering a button shows a sliver of a **hierarchy panel** at the screen's right edge; moving the pointer onto it slides it fully into view with that section's headings indented by level (click to jump, the wheel scrolls long lists). Long and short buttons are right-aligned, and the cluster is centred under the up / down arrows.
 - The view switch (Edit / Both / View) now comes before Syntax Highlight in the toolbar, and the toolbar title is a real link, so middle-click / Ctrl+click open Phabricator in a new tab.
 
 ## v2.4.1
