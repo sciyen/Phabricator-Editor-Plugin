@@ -614,7 +614,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
         div.addEventListener('click', (function (el) { return function (e) {
           e.stopPropagation();
           if (inEditMode && $.previewEl) {
-            $.previewEl.scrollTo({ top: Math.max(0, el.offsetTop - 20), behavior: 'smooth' });
+            var t = pvContentTop(el);
+            if (t != null) $.previewEl.scrollTo({ top: Math.max(0, t - 20), behavior: 'smooth' });
           } else {
             el.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
@@ -672,64 +673,110 @@ a.phabricator-remarkup-embed-image img{background:white;}
     return item;
   }
 
+  /* ── Edit-mode heading model ──
+     Pairs each `=` heading in the editor source with its rendered <h*> in the
+     preview, in document order.  Shared by the minimap and the scroll syncer. */
+  var PV_H_SEL = 'h1,h2,h3,h4,h5,h6';
+
+  /* Reduce a heading to comparable text: rendered <h*> text drops remarkup
+     markup (**bold**, [[link|text]], `mono`, …) that the source still has. */
+  function normHeading(s) {
+    return (s || '')
+      .replace(/\[\[[^|\]]*\|([^\]]*)\]\]/g, '$1')
+      .replace(/[*\/_~!`#\[\]{}()|=]+/g, '')
+      .replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  /* `= Heading =` lines in the source, skipping fenced code blocks. */
+  function scanSourceHeadings(text) {
+    var out = [], inFence = false, eqRe = /^(={1,6})\s*(.*?)\s*=*\s*$/;
+    text.split('\n').forEach(function (line, li) {
+      if (/^\s*```/.test(line)) { inFence = !inFence; return; }
+      if (inFence) return;
+      var m = eqRe.exec(line);
+      if (!m || !m[2].trim()) return;
+      out.push({ level: m[1].length, label: m[2].trim(), li: li });
+    });
+    return out;
+  }
+
+  /* Returns entries in document order: { level, label, li, h }.
+     li = source line (-1 for preview-only headings), h = rendered heading
+     element (null when the preview has not caught up with the source yet).
+     When the source and preview have the same heading outline they are paired
+     by position, so duplicate or formatted titles still map correctly;
+     otherwise each source heading is matched to the next preview heading with
+     the same level and normalised text. */
+  function matchHeadings() {
+    var pv = $.previewEl, ta = $.activeTA;
+    var src = ta ? scanSourceHeadings(ta.value) : [];
+    var pvHs = pv ? Array.from(pv.querySelectorAll(PV_H_SEL)) : [];
+    var pvLv = pvHs.map(function (h) { return +h.tagName.charAt(1); });
+    var sameShape = src.length === pvHs.length &&
+      src.every(function (s, i) { return s.level === pvLv[i]; });
+    var pvNorm = sameShape ? null : pvHs.map(function (h) { return normHeading(h.textContent); });
+    var entries = [], j = 0;
+    function pvOnly(idx) {
+      return { level: pvLv[idx], label: (pvHs[idx].textContent || '').split('\n')[0].trim(), li: -1, h: pvHs[idx] };
+    }
+    src.forEach(function (s, i) {
+      var k = -1;
+      if (sameShape) k = i;
+      else {
+        var want = normHeading(s.label);
+        for (var c = j; c < pvHs.length; c++) {
+          if (pvLv[c] === s.level && pvNorm[c] === want) { k = c; break; }
+        }
+      }
+      if (k < 0) { entries.push({ level: s.level, label: s.label, li: s.li, h: null }); return; }
+      for (; j < k; j++) entries.push(pvOnly(j));
+      entries.push({ level: s.level, label: s.label, li: s.li, h: pvHs[k] });
+      j = k + 1;
+    });
+    for (; j < pvHs.length; j++) entries.push(pvOnly(j));
+    return entries;
+  }
+
+  /* Top of `el` in the preview's scroll coordinates.  Unlike offsetTop this
+     does not depend on which ancestor is the offsetParent.  Returns null when
+     the element is no longer inside the preview (re-rendered away). */
+  function pvContentTop(el) {
+    var pv = $.previewEl;
+    if (!pv || !el || !pv.contains(el)) return null;
+    return el.getBoundingClientRect().top - pv.getBoundingClientRect().top - pv.clientTop + pv.scrollTop;
+  }
+
+  /* Preview scroll target for a minimap entry, or null if it can't be placed. */
+  function entryPreviewTop(en, idx) {
+    var pv = $.previewEl; if (!pv) return null;
+    var h = en.h;
+    /* The preview may have been re-rendered since the minimap was built. */
+    if (h && !pv.contains(h)) h = pv.querySelectorAll(PV_H_SEL)[idx] || null;
+    if (h) return pvContentTop(h);
+    if (en.li >= 0 && $.activeTA) {
+      var lines = Math.max(1, $.activeTA.value.split('\n').length - 1);
+      return (en.li / lines) * Math.max(0, pv.scrollHeight - pv.clientHeight);
+    }
+    return null;
+  }
+
   function rebuildMinimap() {
     MM._lines.innerHTML = ''; _mmItems = []; _mmHeadings = [];
     if ($.active && $.previewEl) {
-      /* Edit mode: headings from textarea == syntax (preserves order) + preview DOM fallback */
-      var seenLabels = Object.create(null);
-      var eqRe = /^(={1,6})\s*(.*?)\s*=*\s*$/;
-      if ($.activeTA) {
-        var taLines = $.activeTA.value.split('\n');
-        var totalTaLines = taLines.length;
-        taLines.forEach(function (line, li) {
-          var m = eqRe.exec(line);
-          if (!m) return;
-          var level = m[1].length;
-          var label = m[2].trim();
-          if (!label || seenLabels[label]) return;
-          seenLabels[label] = true;
-          var lineFrac = li / Math.max(1, totalTaLines - 1);
-          /* Try to find matching rendered heading for accurate scroll */
-          var previewH = null;
-          var hCands = Array.from($.previewEl.querySelectorAll('h' + level));
-          for (var ci = 0; ci < hCands.length; ci++) {
-            if ((hCands[ci].textContent || '').split('\n')[0].trim() === label) {
-              previewH = hCands[ci]; break;
-            }
-          }
-          var item, trackEl;
-          if (previewH) {
-            item = mkMmItem('h' + level, label, (function (h) { return function () {
-              $.previewEl.scrollTo({ top: Math.max(0, h.offsetTop - 20), behavior: 'smooth' });
-            }; })(previewH));
-            trackEl = previewH;
-            item._pheHierEl = previewH;
-          } else {
-            item = mkMmItem('h' + level, label, (function (frac) { return function () {
-              var ms = $.previewEl.scrollHeight - $.previewEl.clientHeight;
-              $.previewEl.scrollTo({ top: Math.max(0, frac * ms), behavior: 'smooth' });
-            }; })(lineFrac));
-            trackEl = (function (frac) {
-              return { get offsetTop() { return Math.round(frac * ($.previewEl ? $.previewEl.scrollHeight : 0)); } };
-            })(lineFrac);
-            item._pheHierEl = null;
-            item._pheLevel = level;
-            item._pheTaLineIdx = li;
-          }
-          MM._lines.appendChild(item);
-          _mmItems.push(item); _mmHeadings.push(trackEl);
+      /* Edit mode: source `=` headings in order, paired with rendered headings */
+      var pvIdx = 0;
+      matchHeadings().forEach(function (en) {
+        var idx = en.h ? pvIdx++ : -1;
+        var item = mkMmItem('h' + en.level, en.label, function () {
+          var t = entryPreviewTop(en, idx);
+          if (t == null) return;
+          $.previewEl.scrollTo({ top: Math.max(0, t - 20), behavior: 'smooth' });
         });
-      }
-      /* Add any preview headings not already matched by textarea scan */
-      Array.from($.previewEl.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach(function (h) {
-        var label = (h.textContent || '').split('\n')[0].trim();
-        if (seenLabels[label]) return;
-        seenLabels[label] = true;
-        var item = mkMmItem(h.tagName.toLowerCase(), label, function () {
-          $.previewEl.scrollTo({ top: Math.max(0, h.offsetTop - 20), behavior: 'smooth' });
-        });
-        item._pheHierEl = h;
-        MM._lines.appendChild(item); _mmItems.push(item); _mmHeadings.push(h);
+        item._pheHierEl = en.h;
+        if (!en.h) { item._pheLevel = en.level; item._pheTaLineIdx = en.li; }
+        MM._lines.appendChild(item);
+        _mmItems.push(item);
+        _mmHeadings.push({ top: function () { return entryPreviewTop(en, idx); } });
       });
     } else {
       /* Page mode: headings from description + comments from timeline */
@@ -770,7 +817,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     var active = 0;
     if ($.active && $.previewEl) {
       var st = $.previewEl.scrollTop + 60;
-      _mmHeadings.forEach(function (h, i) { if (h.offsetTop <= st) active = i; });
+      _mmHeadings.forEach(function (h, i) { var t = h.top(); if (t != null && t <= st) active = i; });
     } else {
       var st = window.scrollY + 60;
       _mmHeadings.forEach(function (h, i) {
