@@ -15,6 +15,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Current version: `v2.5.0`
 
 ## v2.5.0 Changes
+- **Day / night switch**: a sliding ☀️ / 🌙 switch left of the Guide button switches between light and dark with a short fade. In Edit Mode it themes the panes, syntax highlight, popovers and the rendered preview content (Phabricator's preview box and header, tables, code, quotes, callouts, mentions); outside Edit Mode it also switches the Phabricator page itself (its colours are flipped, photos kept as they are). The choice is remembered; right-click goes back to following the page's own theme. The guided tour has a step for it.
 - **AutoMerge** could save the wrong text. Overlapping edits were paired one-to-one, so a wide edit on one side covering two separate edits on the other produced mixed text; choosing "Incoming"/"Current" in the conflict screen could silently drop unchanged lines around the conflict; choosing a deletion left a stray blank line; and a clean merge dropped the document's final newline. The merge is now a proper three-way (diff3-style) merge: overlapping changes form one region and each side of a conflict is that side's full text for the region. Saving when nobody else changed the document no longer asks for confirmation.
 - the minimap in **Add comment** and **Edit comment** listed a phantom "Event Timeline" heading (a screen-reader-only heading Phabricator puts in every timeline) and, for Add comment, put every heading at the top because Phabricator keeps the preview panel hidden until there is text. Hidden headings are ignored, the preview panel is kept visible while editing, and the inline preview is taken from the editor's own container. In page mode, the draft in the comment preview is no longer listed as a comment.
 - **View** mode showed an empty pane for comment editors — their preview sits inside the editor container, which View mode hides.
@@ -66,7 +67,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 ## Features
 
 ### Toolbar
-- A fixed top toolbar with Logo, Edit Mode, the Edit / Both / View switch, Syntax Highlight, Find, Locate, the Auto Update switch, the AutoMerge badge, Guide, Cancel and Save.
+- A fixed top toolbar with Logo, Edit Mode, the Edit / Both / View switch, Syntax Highlight, Find, Locate, the Auto Update switch, the AutoMerge badge, the ☀️ / 🌙 day-night switch, Guide, Cancel and Save.
 - **？ Guide / ？ 教學** starts a step-by-step tour of the editor in English or Traditional Chinese.
 - Click the logo to go to the Phabricator homepage (middle-click / Ctrl+click opens it in a new tab).
 - **Save button** is automatically disabled when no changes have been made; enabled once content is modified.
@@ -131,6 +132,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 
 ### Theme
 - Automatically detects the page background luminance and switches every part of the plugin's UI between light / dark colours.
+- The sliding **☀️ / 🌙** switch left of the Guide button switches between light and dark by hand, with a short fade — in Edit Mode the panes and the rendered preview (tables, code, quotes, callouts, Phabricator's preview box), outside Edit Mode the Phabricator page itself (colours flipped, photos left as they are). The choice is remembered; right-click it to follow the page's theme again.
 - All UI shares one set of colours, buttons, corner radii and fonts; the toolbar is always dark.
 
 ### Guided Tour

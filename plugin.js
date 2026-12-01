@@ -11,13 +11,17 @@ javascript: (function () {
   };
   var PAGE = window.location.href;
 
+  /* Theme: follows the page (light / dark background) unless the user picked
+     one with the toolbar's day / night switch (remembered in localStorage). */
   var _c = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255]);
-  var LIGHT = ((+_c[0] * 299 + +_c[1] * 587 + +_c[2] * 114) / 1000) > 155;
-  var BG = LIGHT ? '#fff' : '#1e2333', BG2 = LIGHT ? '#f8f9fa' : '#242938';
-  var TB = LIGHT ? '#1a2332' : '#161b2e', TEXT = LIGHT ? '#24292e' : '#cdd9e5';
-  var BORDER = LIGHT ? '#e1e4e8' : '#3a3f52', DVBG = LIGHT ? '#c8cdd6' : '#3e4457';
-  var MMLINE = LIGHT ? 'rgba(0,0,0,.2)' : 'rgba(255,255,255,.2)';
-  var MMHOV = LIGHT ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)';
+  var PAGE_LIGHT = ((+_c[0] * 299 + +_c[1] * 587 + +_c[2] * 114) / 1000) > 155;
+  /* what the page background becomes when its content is colour-flipped */
+  var PAGE_FLIP_BG = (_c.length >= 3 && !(_c.length > 3 && +_c[3] === 0))
+    ? 'rgb(' + (255 - _c[0]) + ',' + (255 - _c[1]) + ',' + (255 - _c[2]) + ')' : (PAGE_LIGHT ? '#000' : '#fff');
+  var _savedTheme = null;
+  try { _savedTheme = localStorage.getItem('phe.theme'); } catch (e) { }
+  var LIGHT = _savedTheme === 'light' ? true : _savedTheme === 'dark' ? false : PAGE_LIGHT;
+  var BG, BG2, TB, TEXT, BORDER, DVBG, MMLINE, MMHOV, MMARROW, MMARROWHOV, TK;
   var MMACT = 'var(--phe-accent)';
 
   /* ── Design tokens ──
@@ -52,15 +56,23 @@ javascript: (function () {
       ';--phe-surface-3:' + t.surface3 + ';--phe-border:' + t.border + ';--phe-text:' + t.text +
       ';--phe-muted:' + t.muted + ';--phe-shadow:' + t.shadow + ';';
   }
-  var TK = LIGHT ? TK_LIGHT : TK_DARK;
-  /* the editor / preview panes use the same palette */
-  BG = TK.surface; BG2 = TK.surface2; TEXT = TK.text; BORDER = TK.border;
-  var MMARROW = LIGHT ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.25)';
-  var MMARROWHOV = LIGHT ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.65)';
+  function setPalette(light) {
+    LIGHT = light;
+    TK = LIGHT ? TK_LIGHT : TK_DARK;
+    /* the editor / preview panes use the same palette */
+    BG = TK.surface; BG2 = TK.surface2; TEXT = TK.text; BORDER = TK.border;
+    TB = LIGHT ? '#1a2332' : '#161b2e';
+    DVBG = LIGHT ? '#c8cdd6' : '#3e4457';
+    MMLINE = LIGHT ? 'rgba(0,0,0,.2)' : 'rgba(255,255,255,.2)';
+    MMHOV = LIGHT ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)';
+    MMARROW = LIGHT ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.25)';
+    MMARROWHOV = LIGHT ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.65)';
+  }
+  setPalette(LIGHT);
 
-  (function () {
-    var s = document.createElement('style'); s.id = '_PHE_CSS';
-    s.textContent = `
+  /* The whole stylesheet, from the current palette (rebuilt on theme switch). */
+  function buildCSS() {
+    return `
 :root{${tokenVars(TK)}
   --phe-font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC","Microsoft JhengHei",sans-serif;
   --phe-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
@@ -351,9 +363,63 @@ a.phabricator-remarkup-embed-image img{background:white;}
 ::highlight(phe-locate){background-color:rgba(${TK.accentRgb},.32);}
 #_PHE_LOCATE_LAYER{position:fixed;inset:0;pointer-events:none;z-index:9991;}
 .phe-locate-box{position:fixed;background:rgba(var(--phe-accent-rgb),.32);border-radius:2px;}
+/* ── Page outside Edit Mode: when the chosen theme differs from the page's
+   own, flip Phabricator's content (invert + hue-rotate keeps hues
+   recognisable); photos / video are flipped back; plugin UI is never
+   flipped.  Not used in Edit Mode, where the panes are themed directly. */
+html.phe-page-flip,html.phe-page-flip body{background-color:${PAGE_FLIP_BG}!important;}
+html.phe-page-flip body>:not([id^="_PHE"]):not([class*="phe-"]):not(script):not(style){filter:invert(1) hue-rotate(180deg);}
+html.phe-page-flip body>:not([id^="_PHE"]):not([class*="phe-"]) :is(img,video,picture,canvas,iframe,embed,object,[style*="background-image"]){filter:invert(1) hue-rotate(180deg);}
+/* fade between themes */
+html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe-theme-anim *::after{
+  transition:background-color .4s ease,color .4s ease,border-color .4s ease,box-shadow .4s ease,fill .4s ease,stroke .4s ease,
+    filter .4s ease,opacity .2s,transform .28s cubic-bezier(.4,0,.2,1)!important;}
+/* day / night switch: a knob carrying the current mode's icon slides across */
+.phe-theme-sw{position:relative;width:54px;height:26px;margin:0 2px;padding:0;flex-shrink:0;box-sizing:border-box;cursor:pointer;
+  border-radius:13px;border:1px solid var(--phe-border);background:rgba(255,196,64,.28);
+  transition:background-color .25s,border-color .25s;}
+.phe-theme-sw[aria-checked="true"]{background:rgba(88,166,255,.30);}
+.phe-theme-sw:hover{border-color:var(--phe-accent);}
+.phe-theme-sw:focus-visible{outline:none;box-shadow:var(--phe-ring);}
+.phe-theme-sw .phe-ts-icon{position:absolute;top:50%;transform:translateY(-50%);font-size:11px;line-height:1;opacity:.55;pointer-events:none;}
+.phe-theme-sw .sun{left:7px;}
+.phe-theme-sw .moon{right:7px;}
+.phe-theme-sw .phe-ts-knob{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:12px;line-height:1;
+  background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45);transition:transform .28s cubic-bezier(.4,0,.2,1),background-color .28s;}
+.phe-theme-sw[aria-checked="true"] .phe-ts-knob{transform:translateX(28px);background:#1f2433;}
+/* ── Preview theme layer: Phabricator's own stylesheet paints rendered
+   content for its page theme (white object box, grey preview header,
+   light tables / code / callouts, white timeline card).  While editing,
+   the preview pane carries .phe-pv and those take the plugin's palette. */
+.phe-pv,.phe-pv .phabricator-remarkup,.phe-pv .phui-object-box,.phe-pv .phui-box,.phe-pv .phui-preview-body,
+.phe-pv .phui-timeline-view,.phe-pv .phui-timeline-event-view,.phe-pv .phui-timeline-shell,.phe-pv .phui-timeline-content,
+.phe-pv .phui-timeline-core-content,.phe-pv .phui-timeline-group,.phe-pv .phui-timeline-inner-content,.phe-pv .phui-timeline-spacer{
+  background-color:transparent!important;color:var(--phe-text)!important;border-color:var(--phe-border)!important;}
+.phe-pv .phui-preview-header,.phe-pv .phui-timeline-preview-header,.phe-pv .phui-timeline-title,
+.phe-pv .phui-timeline-major-event .phui-timeline-title{background-color:var(--phe-surface-3)!important;color:var(--phe-text)!important;border-color:var(--phe-border)!important;}
+.phe-pv .phabricator-remarkup :is(p,li,dt,dd,h1,h2,h3,h4,h5,h6,b,strong,i,em,u,del,s,sup,sub,td,th,caption){color:inherit!important;}
+.phe-pv a,.phe-pv .phabricator-remarkup a{color:var(--phe-accent-fg)!important;}
+.phe-pv .phabricator-remarkup table.remarkup-table{background:var(--phe-border)!important;}
+.phe-pv .phabricator-remarkup table.remarkup-table th{background:var(--phe-surface-3)!important;color:var(--phe-text)!important;}
+.phe-pv .phabricator-remarkup table.remarkup-table td{background:var(--phe-surface)!important;color:var(--phe-text)!important;}
+.phe-pv .phabricator-remarkup :is(.remarkup-code-block pre,.remarkup-code-header,tt.remarkup-monospaced,kbd,pre,code){
+  background:rgba(var(--phe-accent-rgb),.10)!important;color:var(--phe-text)!important;border-color:var(--phe-border)!important;}
+.phe-pv .phabricator-remarkup blockquote{border-left-color:var(--phe-border)!important;color:var(--phe-muted)!important;}
+.phe-pv .phabricator-remarkup blockquote blockquote{background:rgba(var(--phe-accent-rgb),.06)!important;}
+.phe-pv .phabricator-remarkup .remarkup-note{background:rgba(var(--phe-accent-rgb),.12)!important;border-left-color:var(--phe-accent)!important;}
+.phe-pv .phabricator-remarkup .remarkup-warning{background:rgba(var(--phe-warn-rgb),.14)!important;border-left-color:var(--phe-warn-fg)!important;}
+.phe-pv .phabricator-remarkup .remarkup-important{background:rgba(var(--phe-danger-rgb),.12)!important;border-left-color:var(--phe-danger-fg)!important;}
+.phe-pv .phabricator-remarkup .remarkup-note-word{color:var(--phe-accent-fg)!important;}
+.phe-pv .phabricator-remarkup hr{background:var(--phe-border)!important;border-color:var(--phe-border)!important;}
+.phe-pv .phabricator-remarkup .remarkup-highlight{background-color:rgba(var(--phe-inc-rgb),.30)!important;color:inherit!important;}
+.phe-pv .phabricator-remarkup-mention-exists,.phe-pv .phabricator-remarkup-mention-disabled{background:rgba(var(--phe-accent-rgb),.16)!important;color:inherit!important;}
+.phe-pv .phui-tag-view:not(.phui-tag-type-state) .phui-tag-core{background-color:var(--phe-surface-3)!important;color:inherit!important;}
 `;
-    document.head.appendChild(s);
-  })();
+  }
+  var _styleEl = document.createElement('style'); _styleEl.id = '_PHE_CSS';
+  _styleEl.textContent = buildCSS();
+  document.head.appendChild(_styleEl);
 
   /* ────────────────── PHABRICATOR HELPERS ────────────────── */
   function getTA() {
@@ -614,6 +680,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   }
   function applyRight(preview) {
     var pt = paneTop(), pb = previewBox();
+    preview.classList.add('phe-pv');
     preview.setAttribute('style',
       'position:fixed!important;top:' + pt + 'px!important;bottom:0!important;' +
       'left:' + pb.left + '%!important;width:' + pb.width + '%!important;z-index:9990!important;' +
@@ -2173,7 +2240,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
 
       var nextPv = getActivePreviewEl(form) || $.previewEl;
       if (nextPv && nextPv !== $.previewEl) {
-        if ($.previewEl) $.previewEl.removeAttribute('style');
+        if ($.previewEl) { $.previewEl.removeAttribute('style'); $.previewEl.classList.remove('phe-pv'); }
         $.previewEl = nextPv;
         if (_mmMO) { _mmMO.disconnect(); }
         _mmMO = new MutationObserver(onPreviewMutated);
@@ -2246,7 +2313,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
         var newPv = getActivePreviewEl(form);
         if (newPv && newPv !== $.previewEl) {
           if ($.previewEl) {
-            $.previewEl.removeAttribute('style');
+            $.previewEl.removeAttribute('style'); $.previewEl.classList.remove('phe-pv');
             $.previewEl.removeEventListener('scroll', updateMinimapActive);
           }
           $.previewEl = newPv;
@@ -2295,12 +2362,58 @@ a.phabricator-remarkup-embed-image img{background:white;}
     '<div class="sep"></div>' +
     '<span class="phe-badge ok" title="Save runs a three-way merge against the latest server version">✓ AutoMerge</span>' +
     '<div class="sp"></div>' +
+    '<button id="_PHE_THEME" class="phe-theme-sw" type="button" role="switch">' +
+    '<span class="phe-ts-icon sun" aria-hidden="true">☀️</span><span class="phe-ts-icon moon" aria-hidden="true">🌙</span>' +
+    '<span class="phe-ts-knob" aria-hidden="true"></span></button>' +
     '<button id="_PHE_TOUR_BTN" class="ph-btn"></button>' +
     '<button id="_PHE_CLONE" class="ph-btn" style="display:none">Clone</button>' +
     '<div class="sep"></div>' +
     '<button id="_PHE_CANCEL" class="ph-btn cancel">✕ Cancel</button>' +
     '<button id="_PHE_SAVE" class="ph-btn save">💾 Save</button>';
   document.body.appendChild(TB_EL);
+
+  /* ── Day / night switch ── */
+  var THEME_BTN = document.getElementById('_PHE_THEME');
+  function themeLabel() {
+    /* the knob carries the current mode's icon and sits on its side */
+    THEME_BTN.setAttribute('aria-checked', LIGHT ? 'false' : 'true');
+    THEME_BTN.querySelector('.phe-ts-knob').textContent = LIGHT ? '☀️' : '🌙';
+    THEME_BTN.title = (LIGHT ? 'Light' : 'Dark') + ' theme — click to switch to ' + (LIGHT ? 'dark' : 'light') +
+      '\n(right-click: follow the page again)';
+    THEME_BTN.setAttribute('aria-label', 'Dark theme');
+  }
+  /* Outside Edit Mode the page is Phabricator's own: flip it when the
+     chosen theme is not the page's. */
+  function updatePageFlip() {
+    document.documentElement.classList.toggle('phe-page-flip', !$.active && LIGHT !== PAGE_LIGHT);
+  }
+  var _themeAnimT = 0;
+  function applyTheme(light, remember) {
+    /* fade: transitions on while the colours change */
+    var root = document.documentElement;
+    root.classList.add('phe-theme-anim'); void root.offsetWidth;
+    clearTimeout(_themeAnimT);
+    _themeAnimT = setTimeout(function () { root.classList.remove('phe-theme-anim'); }, 450);
+    setPalette(light);
+    _styleEl.textContent = buildCSS();
+    themeLabel();
+    updatePageFlip();
+    if (remember !== undefined) {
+      try { if (remember) localStorage.setItem('phe.theme', light ? 'light' : 'dark'); else localStorage.removeItem('phe.theme'); } catch (e) { }
+    }
+    /* inline pane styles carry the palette too */
+    if ($.active) {
+      if ($.remarkEl) applyLeft($.remarkEl);
+      if ($.previewEl) applyRight($.previewEl);
+      applyDivider();
+      var ta = $.activeTA;
+      if (ta && $.backdrop) { var h = document.getElementById('_PHE_HL'); if (h) h.innerHTML = hlText(ta.value); }
+    }
+  }
+  themeLabel();
+  updatePageFlip();
+  THEME_BTN.addEventListener('click', function () { applyTheme(!LIGHT, true); });
+  THEME_BTN.addEventListener('contextmenu', function (e) { e.preventDefault(); applyTheme(PAGE_LIGHT, false); });
 
   var SAVE_BTN = document.getElementById('_PHE_SAVE');
   SAVE_BTN.setAttribute('disabled', '');
@@ -2783,6 +2896,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       stopMinimap();
       startMinimap();
       this.textContent = '← Back'; this.classList.add('on');
+      updatePageFlip();
     } else {
       if ($.syncer) { $.syncer.destroy(); $.syncer = null; }
       unwatchBackdropLayout();
@@ -2800,7 +2914,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
           var node = ta.parentElement; while (node && node !== $.remarkEl) { node.removeAttribute('style'); node = node.parentElement; } ta.removeAttribute('style');
         }
       }
-      if ($.previewEl) $.previewEl.removeAttribute('style');
+      if ($.previewEl) { $.previewEl.removeAttribute('style'); $.previewEl.classList.remove('phe-pv'); }
       if ($.backdrop) {
         var _hlClean = $.backdrop.querySelector('#_PHE_HL');
         if (_hlClean && _hlClean._pheBdAnim) { try { _hlClean._pheBdAnim.cancel(); } catch(e){} }
@@ -2819,6 +2933,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       else setPreview(false);
       $.active = false; $.remarkEl = null; $.previewEl = null;
       this.textContent = 'Edit Mode'; this.classList.remove('on');
+      updatePageFlip();
       window.scrollTo(0, $.savedScrollY);
       updateSaveBtn();
       startMinimap();
@@ -3367,6 +3482,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
       { target: '#_PHE_MM', t: { en: 'Minimap', zh: '小地圖' },
         b: { en: 'One bar per main heading — click to jump there, right-click to mark it in red. Hover a bar and a panel peeks in at the screen edge: move right onto it to see that section\'s sub-headings and jump to any of them.',
              zh: '每條橫線是一個大標題，點一下跳過去，按右鍵可以標成紅色做記號。滑鼠移到橫線上，螢幕右邊會露出一個面板，往右移過去就會展開，列出這一段的小標題，點一下就能跳過去。' } },
+      { target: '#_PHE_THEME', t: { en: 'Day / night', zh: '日間 / 夜間' },
+        b: { en: 'Slide to switch between light and dark — the editor, the preview and, outside Edit Mode, the page itself. Your choice is remembered; right-click to follow the page\'s own theme again.',
+             zh: '滑動切換淺色 / 深色：編輯器、預覽，以及非編輯模式下的整個頁面都會一起切換。會記住你的選擇；按右鍵可改回跟隨頁面本身的主題。' } },
       { target: '#_PHE_TOUR_BTN', t: { en: 'That\'s it!', zh: '介紹完畢！' },
         b: { en: 'Open this guide again any time from here.', zh: '之後隨時可以從這裡再打開這份教學。' } }
     ];
