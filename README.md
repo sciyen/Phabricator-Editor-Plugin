@@ -21,7 +21,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
 - Dragging the divider, switching view mode or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
 - **Edit / Both / View modes** (like HackMD) replace the Half/Full toggle: editor only, side by side, or preview only, with `Ctrl-Alt-E` / `B` / `V` shortcuts. The reading position is kept when switching and the last mode is remembered.
-- **Table auto-detect**: selecting any part of a table (even one cell or one row, with the mouse or the keyboard) finds the whole table and shows the Table Editor button for it. Rows with empty cells are recognised and keep their columns.
+- **Table auto-detect**: selecting any part of a table (even part of one cell, with the mouse or the keyboard) shows the Table Editor button for exactly the rows the selection touches. Rows with empty cells are recognised and keep their columns.
 - **Guided tour (English / 中文)**: the "？ Guide / ？ 教學" toolbar button walks through every feature step by step, highlighting each control. Switch language on the card; ← / → / Esc to navigate.
 - **Consistent look**: one set of colours, buttons, corner radii and fonts across the toolbar, find bar, table editor, floating buttons, minimap tooltip, merge-conflict screen and loader, following Phabricator's light/dark theme. Fixes dark-theme editor text, light-theme table editor buttons and the always-dark merge-conflict screen.
 - **Undo / Redo for every edit**: `Ctrl-Z` undoes and `Ctrl-Y` / `Ctrl-Shift-Z` redo any change to the text — typing, hotkeys, auto-pairing, Tab/Enter handling, the `!!` button, Find & Replace, the table editor, table paste, Phabricator's toolbar buttons and AutoMerge. Continuous typing is undone as one step instead of one character at a time.
@@ -75,7 +75,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
     - Match whole word
     - Replace one / all
 - Table Editor
-    - Select any part of a table — one cell, one row, or a few lines across it (mouse or keyboard) — and a **Table Editor** button for the whole table appears, labelled with its size; click it to open a GUI editing window
+    - Select any part of a table (mouse or keyboard) and a **Table Editor** button appears for exactly the rows you touched — part of one row opens that row, a selection over two rows opens those two — labelled with its size; click it to open a GUI editing window
     - Supports Insert Row / Insert Column
     - ![table editor](assets/table_editor.png)
 - Auto-indentation on line break

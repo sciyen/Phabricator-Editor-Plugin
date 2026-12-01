@@ -2494,25 +2494,29 @@ a.phabricator-remarkup-embed-image img{background:white;}
     /* Cells of one row; keeps empty cells so columns don't shift. */
     function splitRow(r) { return r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); }); }
 
-    /* The whole table touched by the selection [s, e): every table row on
-       the selected lines, grown up and down over the adjacent rows.  The
-       selection may cover one cell, part of a row or parts of several rows.
-       Returns null when no table is touched, or when two different tables
-       are (ambiguous). */
+    /* The table rows touched by the selection [s, e) — only those rows: a
+       selection inside one row (even part of one cell) gives that row, one
+       spanning two rows gives those two.  A separator row (| --- |) at the
+       top is left out so it isn't edited as data; header + separator keeps
+       the header.  Returns null when no row is touched, or when rows of two
+       different tables are (ambiguous). */
     function findTableBlock(text, s, e) {
       var lines = text.split('\n'), starts = [], p = 0;
       for (var i = 0; i < lines.length; i++) { starts.push(p); p += lines[i].length + 1; }
       function lineAt(pos) { var lo = 0, hi = lines.length - 1; while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; } return lo; }
       var a = lineAt(s), b = lineAt(e > s ? e - 1 : e); /* a selection ending at a line start doesn't touch that line */
-      var first = -1, last = -1;
+      var first = -1, last = -1, tableStart = -1;
       for (var li = a; li <= b; li++) {
         if (!TR.test(lines[li])) continue;
         var bs = li; while (bs > 0 && TR.test(lines[bs - 1])) bs--;
-        var be = li; while (be < lines.length - 1 && TR.test(lines[be + 1])) be++;
-        if (first >= 0 && bs !== first) return null;
-        first = bs; last = be; li = be;
+        if (tableStart >= 0 && bs !== tableStart) return null;
+        tableStart = bs;
+        if (first < 0) first = li;
+        last = li;
       }
       if (first < 0) return null;
+      while (first <= last && isSepRow(splitRow(lines[first]))) first++;
+      if (first > last) return null;
       var start = starts[first], end = starts[last] + lines[last].length;
       var rows = lines.slice(first, last + 1).map(splitRow);
       var body = rows.filter(function (r) { return !isSepRow(r); });
@@ -2537,7 +2541,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     }
 
     function hideTableBtn() { tBtn.style.display = 'none'; }
-    /* Show the Table Editor button when the selection touches a table. */
+    /* Show the Table Editor button when the selection touches table rows. */
     function checkTableSelection(x, y) {
       var ta = document.activeElement;
       if (!ta || ta.tagName !== 'TEXTAREA' || tMd.contains(ta)) { hideTableBtn(); return; }
@@ -2546,7 +2550,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       if (!blk) { hideTableBtn(); return; }
       oTA = ta; oRange = { selectionStart: blk.start, selectionEnd: blk.end, originalText: blk.text };
       tBtn.textContent = 'Table Editor · ' + blk.rows + '×' + blk.cols;
-      tBtn.title = 'Edit the whole table (' + blk.rows + ' rows × ' + blk.cols + ' columns)';
+      tBtn.title = 'Edit the selected table rows (' + blk.rows + ' rows × ' + blk.cols + ' columns)';
       if (x == null) { var c = caretXY(ta, end); x = c.x; y = c.y; }
       tBtn.style.display = 'block';
       var bw = tBtn.offsetWidth, bh = tBtn.offsetHeight;
@@ -2951,8 +2955,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
         b: { en: K('Ctrl') + K('Z') + ' undoes any change — typing, shortcuts, toolbar buttons, table edits, replace. ' + K('Ctrl') + K('Y') + ' or ' + K('Ctrl') + K('Shift') + K('Z') + ' redoes.',
              zh: K('Ctrl') + K('Z') + ' 可以復原任何修改：打字、快捷鍵、工具列按鈕、表格編輯、取代都可以。' + K('Ctrl') + K('Y') + ' 或 ' + K('Ctrl') + K('Shift') + K('Z') + ' 重做。' } },
       { edit: true, target: function () { return $.remarkEl; }, t: { en: 'Selection helpers', zh: '選取文字的小工具' },
-        b: { en: 'Select text to get a !! button that toggles highlight. Select any part of a table — even one cell — to get a Table Editor button for the whole table. Pasting a table from Excel or a web page turns it into Remarkup.',
-             zh: '選取文字會出現 !! 按鈕，可加上或移除螢光標示。選取表格的任何一部分（就算只有一格）都會出現整個表格的 Table Editor 按鈕。從 Excel 或網頁貼上表格會自動轉成 Remarkup。' } },
+        b: { en: 'Select text to get a !! button that toggles highlight. Select any part of a table row — even one cell — to get a Table Editor button for the rows you touched. Pasting a table from Excel or a web page turns it into Remarkup.',
+             zh: '選取文字會出現 !! 按鈕，可加上或移除螢光標示。選取表格的任何一部分（就算只有一格），會出現 Table Editor 按鈕，只編輯選到的那幾列。從 Excel 或網頁貼上表格會自動轉成 Remarkup。' } },
       { edit: true, target: '#_PHE_DIV', t: { en: 'Resize the panes', zh: '調整左右寬度' },
         b: { en: 'Drag the divider to change the width of the editor and the preview. Your place in the text is kept.',
              zh: '拖曳中間的分隔線可以調整編輯器和預覽的寬度，閱讀位置會保持不動。' } },
