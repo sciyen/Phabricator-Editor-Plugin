@@ -83,13 +83,11 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 
 ### Minimap / Table of Contents
 - A vertical **minimap** is displayed on the right side of the screen.
-- **Page mode** (non-edit mode): shows headings (h1–h6) from the description and comments with actual content from the timeline.
-- **Edit mode**: shows all headings (h1–h6), read from the editor's `=` syntax in document order (falls back to the rendered preview for anything not matched).
-- Each heading level has its own button length (h1 longest → h6 shortest), all aligned to the right edge.
-- Only top-level items are shown at first. **Hover a button for 1 second** to unfold its sub-headings downward as smaller buttons (nested levels unfold the same way); move the mouse away and they fold back up. In page mode, a comment unfolds into the headings inside it.
+- At first only the **main headings** are shown as long buttons: in Edit mode the highest `=` level in the editor (each heading listed once, from the source); in page mode the description's highest heading level plus one button per comment.
+- **Hover a main button** to unfold everything under it (up to the next main heading) downward as short buttons, in document order regardless of level; move the mouse away and they fold back up. In page mode, a comment unfolds into the headings inside it.
 - Hover over a minimap item to see a **tooltip** with its plain text (remarkup syntax such as `**bold**`, `` `mono` `` or `[[link|text]]` is stripped), truncated at 20 characters with "…".
 - Click a minimap item to **smooth-scroll** to the corresponding position.
-- The **current scroll position** highlights the corresponding minimap item; when that item is folded away, its visible parent is highlighted instead.
+- The **current scroll position** highlights the corresponding minimap item; when that item is folded away, its main heading is highlighted instead.
 - Right-click any minimap item to **toggle a red mark**, useful for flagging important sections.
 - Up/Down arrows for quick scroll-to-top / scroll-to-bottom.
 

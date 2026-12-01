@@ -154,13 +154,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
   transition:transform .18s ease,background-color .15s;
 }
 .phe-mm-item:hover{transform:scaleX(1.5) scaleY(1.6);background:${MMHOV};background-clip:content-box;}
-/* One length per heading level, all right-aligned */
-.phe-mm-item.h1{width:28px;}
-.phe-mm-item.h2{width:23px;}
-.phe-mm-item.h3{width:18px;}
-.phe-mm-item.h4{width:14px;}
-.phe-mm-item.h5{width:10px;}
-.phe-mm-item.h6{width:7px;}
+/* Two lengths only: top-level (main heading / comment) and sub-heading, right-aligned */
+.phe-mm-item.root{width:28px;}
+.phe-mm-item.sub{width:14px;}
 .phe-mm-item.active,
 .phe-mm-node:not(.open)>.phe-mm-item.has-active{background:${MMACT};background-clip:content-box;}
 .phe-mm-item.active:hover,
@@ -172,7 +168,6 @@ a.phabricator-remarkup-embed-image img{background:white;}
 .phe-mm-kids.phe-anim{overflow:hidden;}
 .phe-mm-item.marked{background:#e74c3c;background-clip:content-box;}
 .phe-mm-item.marked:hover{background:#c0392b;background-clip:content-box;}
-.phe-mm-item.comment{width:20px;}
 #_PHE_MM_TIP{
   position:fixed;z-index:9999999;pointer-events:none;
   background:${MMTIPBG};border-radius:5px;
@@ -628,7 +623,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   var _mmItems = [], _mmHeadings = [], _mmRebuildTimer = null, _mmMO = null;
   /* Keys of expanded groups, so a rebuild (e.g. preview re-render) keeps them open. */
   var _mmOpenKeys = Object.create(null);
-  var MM_EXPAND_MS = 1000, MM_COLLAPSE_MS = 250, MM_ANIM_MS = 260;
+  var MM_COLLAPSE_MS = 250, MM_ANIM_MS = 200;
 
   /* ── Position: fixed right=12px, vertically centered.  While a group is
      expanded the top edge is pinned instead, so children unfold downwards. ── */
@@ -675,25 +670,24 @@ a.phabricator-remarkup-embed-image img{background:white;}
   function headingText(h) { return (h.textContent || '').split('\n')[0].trim(); }
 
   /* Build the minimap from a document-ordered list of entries
-     { level, cls, label, top(), scroll() }.  Each entry owns the entries that
-     follow it with a deeper level; only top-level entries are shown until a
-     group is expanded by hovering its button. */
+     { root, label, top(), scroll() }.  Only root entries (main headings,
+     comments) are shown; every entry after a root up to the next root is
+     one of its sub-headings, listed flat in document order and revealed by
+     hovering the root's button.  Entries before the first root are roots. */
   function mmBuild(list) {
-    var roots = [], stack = [];
+    var roots = [], cur = null;
     list.forEach(function (en) {
       var node = { en: en, kids: [], parent: null };
-      while (stack.length && stack[stack.length - 1].en.level >= en.level) stack.pop();
-      node.parent = stack.length ? stack[stack.length - 1] : null;
-      (node.parent ? node.parent.kids : roots).push(node);
-      stack.push(node);
+      if (en.root || !cur) { roots.push(node); cur = node; }
+      else { node.parent = cur; cur.kids.push(node); }
     });
     var keep = Object.create(null);
     (function render(nodes, into, prefix) {
       nodes.forEach(function (node, i) {
         var en = node.en;
-        node.key = prefix + en.level + ':' + en.label + '#' + i;
+        node.key = prefix + en.label + '#' + i;
         var el = document.createElement('div'); el.className = 'phe-mm-node';
-        var item = mkMmItem(en.cls, en.label, en.scroll);
+        var item = mkMmItem(node.parent ? 'sub' : 'root', en.label, en.scroll);
         el.appendChild(item); into.appendChild(el);
         node.el = el; node.item = item; el._pheNode = node; item._pheNode = node;
         /* pre-order keeps _mmItems / _mmHeadings in document order */
@@ -710,21 +704,15 @@ a.phabricator-remarkup-embed-image img{background:white;}
     unpinMinimap();
   }
 
-  /* Hover a button for MM_EXPAND_MS to unfold its sub-headings; leave the
-     group (button + children) to fold it again. */
+  /* Hovering a button unfolds its sub-headings right away; leaving the
+     group (button + children) folds it again. */
   function wireMmExpand(node) {
     var el = node.el;
     node.item.addEventListener('mouseenter', function () {
       clearTimeout(node.t);
-      if (el.classList.contains('open')) return;
-      node.t = setTimeout(function () { mmSetOpen(node, true); }, MM_EXPAND_MS);
+      mmSetOpen(node, true);
     });
-    node.item.addEventListener('mouseleave', function () {
-      if (!el.classList.contains('open')) clearTimeout(node.t);
-    });
-    el.addEventListener('mouseenter', function () {
-      if (el.classList.contains('open')) clearTimeout(node.t);
-    });
+    el.addEventListener('mouseenter', function () { clearTimeout(node.t); });
     el.addEventListener('mouseleave', function () {
       clearTimeout(node.t);
       if (el.classList.contains('open')) node.t = setTimeout(function () { mmSetOpen(node, false); }, MM_COLLAPSE_MS);
@@ -885,12 +873,17 @@ a.phabricator-remarkup-embed-image img{background:white;}
     MM._lines.innerHTML = ''; _mmItems = []; _mmHeadings = [];
     var list = [];
     if ($.active && $.previewEl) {
-      /* Edit mode: source `=` headings in order, paired with rendered headings */
-      var pvIdx = 0;
-      matchHeadings().forEach(function (en) {
+      /* Edit mode: one entry per source `=` heading (the source is the truth;
+         the rendered heading is only used for its position).  The highest
+         level present is the top-level "main heading". */
+      var pvIdx = 0, ents = matchHeadings();
+      var topLv = Math.min.apply(null, ents.filter(function (en) { return en.li >= 0; })
+        .map(function (en) { return en.level; }).concat([99]));
+      ents.forEach(function (en) {
         var idx = en.h ? pvIdx++ : -1;
+        if (en.li < 0) return; /* preview-only (stale render): not in the source */
         list.push({
-          level: en.level, cls: 'h' + en.level,
+          root: en.level === topLv,
           label: en.h ? headingText(en.h) : plainHeading(en.label),
           top: function () { return entryPreviewTop(en, idx); },
           scroll: function () {
@@ -901,28 +894,31 @@ a.phabricator-remarkup-embed-image img{background:white;}
         });
       });
     } else {
-      /* Page mode: description headings, then each comment with its headings
-         nested under it (comments use level 0 so they are always top-level). */
+      /* Page mode: the description's main headings (with their sub-headings),
+         then each comment with the headings inside it. */
       var absTop = function (el) { return el.getBoundingClientRect().top + window.scrollY; };
-      var hEntry = function (h) {
-        var lv = +h.tagName.charAt(1);
+      var hEntry = function (h, root) {
         return {
-          level: lv, cls: 'h' + lv, label: headingText(h),
+          root: root, label: headingText(h),
           top: function () { return absTop(h); },
           scroll: function () { h.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
         };
       };
       var descEl = document.querySelector('.phui-property-list-section .phabricator-remarkup, .phui-document-view .phabricator-remarkup');
-      if (descEl) Array.from(descEl.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach(function (h) { list.push(hEntry(h)); });
+      if (descEl) {
+        var dhs = Array.from(descEl.querySelectorAll('h1,h2,h3,h4,h5,h6'));
+        var dTop = Math.min.apply(null, dhs.map(function (h) { return +h.tagName.charAt(1); }).concat([99]));
+        dhs.forEach(function (h) { list.push(hEntry(h, +h.tagName.charAt(1) === dTop)); });
+      }
       Array.from(document.querySelectorAll('.phui-timeline-event-view')).forEach(function (ev) {
         var remarkup = ev.querySelector('.phui-timeline-core-content .phabricator-remarkup');
         if (!remarkup) return;
         list.push({
-          level: 0, cls: 'comment', label: (remarkup.innerText || remarkup.textContent || '').trim().split('\n')[0],
+          root: true, label: (remarkup.innerText || remarkup.textContent || '').trim().split('\n')[0],
           top: function () { return absTop(ev); },
           scroll: function () { ev.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
         });
-        Array.from(remarkup.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach(function (h) { list.push(hEntry(h)); });
+        Array.from(remarkup.querySelectorAll("h1,h2,h3,h4,h5,h6")).forEach(function (h) { list.push(hEntry(h, false)); });
       });
     }
     mmBuild(list);
