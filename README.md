@@ -1,6 +1,6 @@
 # Phabricator Remarkup Editor Plugin
 
-A bookmarklet injected into Phabricator Remarkup pages, providing full-screen editing, live preview, AutoMerge (three-way merge), and a side minimap for navigation.
+A bookmarklet injected into Phabricator Remarkup pages, providing full-screen editing with a synced live preview (Edit / Both / View), two-way Locate highlighting, undo / redo for every edit, a table editor, AutoMerge (three-way merge), a side minimap for navigation, and a built-in guided tour in English and Chinese.
 
 ## Security
 - No additional packages required.
@@ -15,17 +15,22 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Current version: `v2.4.0`
 
 ## v2.4.0 Changes
-- **Minimap redesign**: only the main headings are shown at first; hovering one immediately unfolds the headings under it as shorter buttons in document order. Tooltips show plain heading text (no remarkup syntax). This replaces the hierarchy panel.
-- Fixed headings appearing twice in the Edit-mode minimap, and scroll sync drifting, when the preview renders `= x =` one heading level deeper than the source.
-- Editor/preview scroll sync is anchored on matching headings, so images, tables and code blocks no longer push the two panes out of alignment.
-- Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
-- Dragging the divider, switching view mode or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
+**New**
 - **Edit / Both / View modes** (like HackMD) replace the Half/Full toggle: editor only, side by side, or preview only, with `Ctrl-Alt-E` / `B` / `V` shortcuts. The reading position is kept when switching and the last mode is remembered.
-- **Two-way Locate**: selecting text in the editor now highlights the matching text in the preview, as well as the other way round. Matching ignores formatting, so selections crossing bold, links, table pipes or headings — or ending mid-word — are found reliably, including the right copy of repeated text.
-- **Table auto-detect**: selecting any part of a table (even part of one cell, with the mouse or the keyboard) shows the Table Editor button for exactly the rows the selection touches. Rows with empty cells are recognised and keep their columns.
-- **Guided tour (English / 中文)**: the "？ Guide / ？ 教學" toolbar button walks through every feature step by step, highlighting each control. Switch language on the card; ← / → / Esc to navigate.
-- **Consistent look**: one set of colours, buttons, corner radii and fonts across the toolbar, find bar, table editor, floating buttons, minimap tooltip, merge-conflict screen and loader, following Phabricator's light/dark theme. Fixes dark-theme editor text, light-theme table editor buttons and the always-dark merge-conflict screen.
+- **Two-way Locate**: selecting text in the editor highlights the matching text in the preview, as well as the other way round. Matching ignores formatting, so selections crossing bold, links, table pipes or headings — or ending mid-word — are found reliably, including the right copy of repeated text.
 - **Undo / Redo for every edit**: `Ctrl-Z` undoes and `Ctrl-Y` / `Ctrl-Shift-Z` redo any change to the text — typing, hotkeys, auto-pairing, Tab/Enter handling, the `!!` button, Find & Replace, the table editor, table paste, Phabricator's toolbar buttons and AutoMerge. Continuous typing is undone as one step instead of one character at a time.
+- **Table auto-detect**: selecting any part of a table (even part of one cell, with the mouse or the keyboard) shows the Table Editor button for exactly the rows the selection touches.
+- **Minimap redesign**: only the main headings are shown at first; hovering one immediately unfolds the headings under it as shorter buttons in document order. Tooltips show plain heading text (no remarkup syntax). This replaces the hierarchy panel.
+- **Guided tour (English / 中文)**: the "？ Guide / ？ 教學" toolbar button walks through every feature step by step, highlighting each control.
+- **Consistent look**: one set of colours, buttons, corner radii and fonts across the toolbar, find bar, table editor, floating buttons, minimap tooltip, merge-conflict screen and loader, following Phabricator's light/dark theme.
+
+**Fixes**
+- Editor/preview scroll sync is anchored on matching headings, so images, tables and code blocks no longer push the two panes out of alignment; it also works when Phabricator renders `= x =` one heading level deeper than the source (which previously listed every heading twice in the minimap).
+- Dragging the divider, switching view mode or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
+- Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
+- Scrolling to a Locate match no longer stops editor → preview scroll sync until the next mouse-wheel event.
+- Editor text was nearly invisible on a dark theme, table-editor buttons were invisible on a light theme, and the merge-conflict screen was always dark.
+- Table rows with an empty cell (`| a || c |`) are recognised, and empty cells keep their column.
 
 ## v2.3.1 Changes
 - **Auto-Join**: Save on a Task/Event edit form now automatically adds you to Subscribers/Invitees if you're not already on it.
@@ -47,11 +52,11 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 ## Features
 
 ### Toolbar
-- A fixed top toolbar with Logo, Edit Mode, the Edit / Both / View switch, Find, Save, and Cancel buttons.
+- A fixed top toolbar with Logo, Edit Mode, Syntax Highlight, the Edit / Both / View switch, Find, Locate, the Auto Update switch, the AutoMerge badge, Guide, Cancel and Save.
 - **？ Guide / ？ 教學** starts a step-by-step tour of the editor in English or Traditional Chinese.
 - Click the logo to navigate to the Phabricator homepage.
 - **Save button** is automatically disabled when no changes have been made; enabled once content is modified.
-- The page **does not auto-enter edit mode** on load; you must click Edit Mode manually.
+- Edit Mode starts automatically on `/edit/` pages and when an inline-comment dialog is open; elsewhere click **Edit Mode**.
 - Pressing Back from comment edit mode restores the preview page and scroll position.
 
 ### Editor
@@ -66,20 +71,21 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
     - `Ctrl-Y` / `Ctrl-Shift-Z`: Redo (`Cmd` on macOS)
     - `Ctrl-B`: Bold
     - `Ctrl-I`: Italic
-    - `Ctrl-S`: Save (triggers AutoMerge)
-    - `Ctrl-F`: Open find panel
-    - `` ` ``: Code block
+    - `Ctrl-S`: Save (triggers AutoMerge) while typing in the editor
+    - `Ctrl-Alt-E` / `Ctrl-Alt-B` / `Ctrl-Alt-V`: Edit / Both / View mode
     - `Tab` / `Shift-Tab`: Increase / decrease indentation (2 spaces)
-    - Auto-pair for brackets: `(`, `[`, `{`, `` ` ``, `"`, `'`
-- Find and replace:
+    - `Enter`: continues the current list item / indentation (numbered items count up)
+    - Auto-pair for `(`, `[`, `{`, `` ` ``, `"`, `'` (wraps the selection when there is one)
+- Find and replace (🔍 Find in the toolbar; `Enter` in the search box finds the next match):
     - Case sensitive / insensitive
     - Match whole word
     - Replace one / all
 - Table Editor
     - Select any part of a table (mouse or keyboard) and a **Table Editor** button appears for exactly the rows you touched — part of one row opens that row, a selection over two rows opens those two — labelled with its size; click it to open a GUI editing window
-    - Supports Insert Row / Insert Column
+    - Add / delete rows and columns, toggle the header row, `Tab` / `Shift-Tab` to move between cells
+    - Save writes the rows back in place; `Ctrl-Z` undoes it
     - ![table editor](assets/table_editor.png)
-- Auto-indentation on line break
+- **`!!` highlight button** — select text and a floating `!!` button toggles `!!highlight!!` around it
 - HTML table paste — paste an HTML table from clipboard and it is automatically converted to Remarkup table format
 - Clone button — create a clone from an existing Task or Event
 
@@ -87,7 +93,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - On save, the plugin fetches the latest version from the server and performs a **three-way merge** (base vs. your changes vs. remote changes).
 - **Whitespace-only differences** are automatically resolved.
 - If there are no conflicts, the merged result is saved directly.
-- If conflicts exist, a **VS Code–style conflict resolution UI** is shown:
+- If conflicts exist, a **conflict resolution screen** is shown (following the page's light / dark theme; your version in green, the server's in purple):
     - Accept Current (your changes), Incoming (remote changes), or Both for each conflict
     - Batch resolve with All Current, All Incoming, or All Both
     - Review the selected resolution before saving
@@ -108,7 +114,13 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Up/Down arrows for quick scroll-to-top / scroll-to-bottom.
 
 ### Theme
-- Automatically detects page background luminance and switches between light / dark themes.
+- Automatically detects the page background luminance and switches every part of the plugin's UI between light / dark colours.
+- All UI shares one set of colours, buttons, corner radii and fonts; the toolbar is always dark.
+
+### Guided Tour
+- Click **？ Guide / ？ 教學** in the toolbar for a step-by-step walkthrough: the page is dimmed and each control is highlighted in turn with a short explanation.
+- Switch between **EN** and **中文** on the card at any time (defaults to the browser language and is remembered). Navigate with Next / Back / Skip or `→` / `←` / `Enter` / `Esc`.
+- Editor steps enter Edit Mode by themselves and the tour leaves it again afterwards; on pages without an editor those steps are skipped.
 
 ### Comment Block ID
 - Displays a block ID next to each timeline comment (e.g. `T1234#12345`). Click to copy to clipboard.
@@ -133,7 +145,7 @@ Notes:
 
 ## Install as Bookmark (Manual)
 
-1. Download the latest `plugin-inline.js` from the [latest build artifact](https://nightly.link/sciyen/Phabricator-Editor-Plugin/workflows/python-app.yml/main/plugin-inline.js.zip).
+1. Download [`plugin-inline.js` from the latest release](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/plugin-inline.js) (or build it yourself, see Development).
 2. Make the bookmarks bar visible in your browser. In Chrome: click the three-dot menu → Bookmarks → Show bookmarks bar.
 3. Right-click on the bookmarks bar → Add page. Paste the content of `plugin-inline.js` into the URL field.
 4. Done! Click the bookmark to activate the plugin.
@@ -146,7 +158,7 @@ Notes:
 | `install-phab-editor.template.bat` | Tracked template for the installer (placeholder bookmarklet/name) |
 | `install-phab-editor.bat` | Windows one-click installer with the real bookmarklet baked in (auto-generated, not committed — only published as a release asset) |
 | `convert.py` | Build script: minifies `plugin.js` with [terser](https://terser.org/), wraps it as a bookmarklet, and renders `install-phab-editor.bat` from the template |
-| `CHANGELOG.md` | Chinese, user-facing changelog; one `## v<version>` section per release |
+| `CHANGELOG.md` | User-facing changelog; one `## v<version>` section per release (used for the release notes) |
 | `release_notes.py` | Builds a GitHub Release body from `CHANGELOG.md` + install instructions |
 | `assets/` | Static assets (screenshots, etc.) |
 
