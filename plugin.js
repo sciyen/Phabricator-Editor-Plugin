@@ -15,6 +15,9 @@ javascript: (function () {
      one with the toolbar's day / night switch (remembered in localStorage). */
   var _c = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255]);
   var PAGE_LIGHT = ((+_c[0] * 299 + +_c[1] * 587 + +_c[2] * 114) / 1000) > 155;
+  /* what the page background becomes when its content is colour-flipped */
+  var PAGE_FLIP_BG = (_c.length >= 3 && !(_c.length > 3 && +_c[3] === 0))
+    ? 'rgb(' + (255 - _c[0]) + ',' + (255 - _c[1]) + ',' + (255 - _c[2]) + ')' : (PAGE_LIGHT ? '#000' : '#fff');
   var _savedTheme = null;
   try { _savedTheme = localStorage.getItem('phe.theme'); } catch (e) { }
   var LIGHT = _savedTheme === 'light' ? true : _savedTheme === 'dark' ? false : PAGE_LIGHT;
@@ -360,6 +363,17 @@ a.phabricator-remarkup-embed-image img{background:white;}
 ::highlight(phe-locate){background-color:rgba(${TK.accentRgb},.32);}
 #_PHE_LOCATE_LAYER{position:fixed;inset:0;pointer-events:none;z-index:9991;}
 .phe-locate-box{position:fixed;background:rgba(var(--phe-accent-rgb),.32);border-radius:2px;}
+/* ── Page outside Edit Mode: when the chosen theme differs from the page's
+   own, flip Phabricator's content (invert + hue-rotate keeps hues
+   recognisable); photos / video are flipped back; plugin UI is never
+   flipped.  Not used in Edit Mode, where the panes are themed directly. */
+html.phe-page-flip,html.phe-page-flip body{background-color:${PAGE_FLIP_BG}!important;}
+html.phe-page-flip body>:not([id^="_PHE"]):not([class*="phe-"]):not(script):not(style){filter:invert(1) hue-rotate(180deg);}
+html.phe-page-flip body>:not([id^="_PHE"]):not([class*="phe-"]) :is(img,video,picture,canvas,iframe,embed,object,[style*="background-image"]){filter:invert(1) hue-rotate(180deg);}
+/* fade between themes */
+html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe-theme-anim *::after{
+  transition:background-color .4s ease,color .4s ease,border-color .4s ease,box-shadow .4s ease,fill .4s ease,stroke .4s ease,
+    filter .4s ease,opacity .2s,transform .28s cubic-bezier(.4,0,.2,1)!important;}
 /* day / night switch: a knob carrying the current mode's icon slides across */
 .phe-theme-sw{position:relative;width:54px;height:26px;margin:0 2px;padding:0;flex-shrink:0;box-sizing:border-box;cursor:pointer;
   border-radius:13px;border:1px solid var(--phe-border);background:rgba(255,196,64,.28);
@@ -2340,10 +2354,22 @@ a.phabricator-remarkup-embed-image img{background:white;}
       '\n(right-click: follow the page again)';
     THEME_BTN.setAttribute('aria-label', 'Dark theme');
   }
+  /* Outside Edit Mode the page is Phabricator's own: flip it when the
+     chosen theme is not the page's. */
+  function updatePageFlip() {
+    document.documentElement.classList.toggle('phe-page-flip', !$.active && LIGHT !== PAGE_LIGHT);
+  }
+  var _themeAnimT = 0;
   function applyTheme(light, remember) {
+    /* fade: transitions on while the colours change */
+    var root = document.documentElement;
+    root.classList.add('phe-theme-anim'); void root.offsetWidth;
+    clearTimeout(_themeAnimT);
+    _themeAnimT = setTimeout(function () { root.classList.remove('phe-theme-anim'); }, 450);
     setPalette(light);
     _styleEl.textContent = buildCSS();
     themeLabel();
+    updatePageFlip();
     if (remember !== undefined) {
       try { if (remember) localStorage.setItem('phe.theme', light ? 'light' : 'dark'); else localStorage.removeItem('phe.theme'); } catch (e) { }
     }
@@ -2357,6 +2383,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     }
   }
   themeLabel();
+  updatePageFlip();
   THEME_BTN.addEventListener('click', function () { applyTheme(!LIGHT, true); });
   THEME_BTN.addEventListener('contextmenu', function (e) { e.preventDefault(); applyTheme(PAGE_LIGHT, false); });
 
@@ -2841,6 +2868,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       stopMinimap();
       startMinimap();
       this.textContent = '← Back'; this.classList.add('on');
+      updatePageFlip();
     } else {
       if ($.syncer) { $.syncer.destroy(); $.syncer = null; }
       unwatchBackdropLayout();
@@ -2877,6 +2905,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       else setPreview(false);
       $.active = false; $.remarkEl = null; $.previewEl = null;
       this.textContent = 'Edit Mode'; this.classList.remove('on');
+      updatePageFlip();
       window.scrollTo(0, $.savedScrollY);
       updateSaveBtn();
       startMinimap();
