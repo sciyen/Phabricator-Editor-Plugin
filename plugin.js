@@ -361,6 +361,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
 #_PHE_TOUR .phe-tour-dots i.on{background:var(--phe-accent);width:16px;border-radius:3px;}
 #_PHE_TOUR .phe-tour-actions{display:flex;align-items:center;gap:6px;}
 #_PHE_TOUR .phe-tour-actions .sp{flex:1;}
+#_PHE_TOUR .phe-tour-mg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 2px;}
+#_PHE_TOUR .phe-tour-mg>div{border:1px solid var(--phe-border);border-radius:6px;padding:4px 6px;background:var(--phe-surface-2);
+  font:11px/1.5 var(--phe-mono);min-width:0;}
+#_PHE_TOUR .phe-tour-mg b{display:block;font:600 10px/1.6 var(--phe-font);color:var(--phe-muted);text-transform:uppercase;letter-spacing:.03em;}
+#_PHE_TOUR .phe-tour-mg i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:3px;padding:0 3px;}
+#_PHE_TOUR .phe-tour-mg i.cur{background:rgba(var(--phe-cur-rgb),.22);box-shadow:inset 2px 0 0 var(--phe-cur);}
+#_PHE_TOUR .phe-tour-mg i.inc{background:rgba(var(--phe-inc-rgb),.22);box-shadow:inset 2px 0 0 var(--phe-inc);}
+#_PHE_TOUR .phe-tour-mg .ok{border-color:var(--phe-accent);}
 #_PHE_TOUR .phe-tour-skip{background:none;border:none;padding:4px 2px;color:var(--phe-muted);cursor:pointer;font:12px var(--phe-font);}
 #_PHE_TOUR .phe-tour-skip:hover{color:var(--phe-text);text-decoration:underline;}
 ::highlight(phe-locate){background-color:rgba(${TK.accentRgb},.32);}
@@ -1814,7 +1822,7 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
     if (segs.noEOL && s.charAt(s.length - 1) === '\n') s = s.slice(0, -1);
     return s;
   }
-  function showConflictUI(segs, autoN, onSave, onCancel) {
+  function showConflictUI(segs, autoN, onSave, onCancel, demoLabel) {
     var total = segs.filter(function (s) { return s.type === 'conflict'; }).length;
     var choices = segs.map(function () { return null; });
     var ov = document.createElement('div');
@@ -1831,6 +1839,7 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
       var unres = segs.reduce(function (n, s, i) { return n + (s.type === 'conflict' && choices[i] === null ? 1 : 0); }, 0);
       var h = '<div class="cx-head"><div class="cx-meta">' +
         '<span class="cx-title">⚡ Merge Conflicts</span>' +
+        (demoLabel ? '<span class="phe-badge warn">' + e(demoLabel) + '</span>' : '') +
         '<span class="phe-badge">' + total + ' conflict' + (total === 1 ? '' : 's') + '</span>' +
         (autoN ? '<span class="phe-badge ok">✓ ' + autoN + ' whitespace diff' + (autoN === 1 ? '' : 's') + ' ignored</span>' : '') +
         (unres ? '<span class="phe-badge err">● ' + unres + ' unresolved</span>' : '<span class="phe-badge ok">✓ All resolved</span>') +
@@ -1869,6 +1878,7 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
       var cx = ov.querySelector('#_CX_CX'); if (cx) cx.onclick = function () { ov.remove(); if (onCancel) onCancel(); };
     }
     render(); document.body.appendChild(ov);
+    return ov;
   }
   var _mergeBusy = false;
 
@@ -3487,6 +3497,15 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
     function K(s) { return '<kbd>' + s + '</kbd>'; }
     /* target: element (or function returning one) to spotlight; null = centred card.
        edit: the step needs Edit Mode (skipped where the page has no editor). */
+    function MG_PIC(l) {
+      var z = l === 'zh', A = z ? ['原稿', '你', '別人', '存檔結果 ✓'] : ['Original', 'You', 'Someone else', 'Saved ✓'];
+      var o = z ? '負責人：Alice' : 'Owner: Alice', o2 = z ? '負責人：Bob' : 'Owner: Bob', d = z ? '日期：05-01' : 'Date: 05-01', d2 = z ? '日期：05-08' : 'Date: 05-08';
+      return '<div class="phe-tour-mg">' +
+        '<div><b>' + A[0] + '</b><i>' + o + '</i><i>' + d + '</i></div>' +
+        '<div><b>' + A[1] + '</b><i>' + o + '</i><i class="cur">' + d2 + '</i></div>' +
+        '<div><b>' + A[2] + '</b><i class="inc">' + o2 + '</i><i>' + d + '</i></div>' +
+        '<div class="ok"><b>' + A[3] + '</b><i class="inc">' + o2 + '</i><i class="cur">' + d2 + '</i></div></div>';
+    }
     var STEPS = [
       { target: null, t: { en: 'Welcome to Phab Editor', zh: '歡迎使用 Phab Editor' },
         b: { en: 'A quick tour of everything the editor adds to Phabricator. Use ' + K('→') + ' / ' + K('←') + ' to move, ' + K('Esc') + ' to leave. You can switch language here at any time.',
@@ -3512,6 +3531,18 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
       { target: function () { return document.querySelector('#_PHE_TB .phe-badge.ok'); }, t: { en: 'AutoMerge', zh: '自動合併' },
         b: { en: 'If someone else saved while you were editing, Save merges both versions. Real conflicts open a screen where you pick yours, theirs or both.',
              zh: '如果你編輯時別人也存檔了，按 Save 會自動合併兩邊的修改。真的衝突時會出現一個畫面，讓你選自己的、對方的或兩者都要。' } },
+      { target: null, t: { en: 'How AutoMerge works', zh: '自動合併怎麼運作' },
+        b: { en: 'When you press Save, the plugin fetches the latest text from the server and compares three versions: the one you started from, yours, and the server\'s. Changes to <b>different</b> lines are combined automatically:' + MG_PIC('en'),
+             zh: '按下 Save 時，外掛會先抓伺服器上最新的內容，比較三個版本：你開始編輯時的原稿、你的版本、伺服器上的版本。改到<b>不同</b>行的修改會自動合在一起：' + MG_PIC('zh') } },
+      { demo: 'fresh', target: function () { return document.querySelector('#_PHE_CX .cx-block'); }, t: { en: 'When edits collide (example)', zh: '修改撞在一起時（示範）' },
+        b: { en: 'If you both changed the <b>same</b> lines, Save opens this screen instead. This is a made-up example — nothing here is saved. <span style="color:var(--phe-cur)">Green</span> is your version (Current), <span style="color:var(--phe-inc)">purple</span> is what is on the server now (Incoming).',
+             zh: '如果兩人改到<b>同一行</b>，按 Save 會改為開啟這個畫面。這是假的示範內容，不會存檔。<span style="color:var(--phe-cur)">綠色</span>是你的版本（Current），<span style="color:var(--phe-inc)">紫色</span>是伺服器上目前的版本（Incoming）。' } },
+      { demo: 'picked', target: function () { return document.querySelector('#_PHE_CX .cx-block'); }, t: { en: 'Pick a version', zh: '選擇要留哪個版本' },
+        b: { en: '<b>✔ Current</b> keeps yours, <b>✔ Incoming</b> keeps the server\'s, <b>Both</b> keeps the two one after the other. The result is shown under ✓ Selected — here Both was picked as an example. You can change your mind until you save.',
+             zh: '<b>✔ Current</b> 保留你的，<b>✔ Incoming</b> 保留伺服器的，<b>Both</b> 兩個都留（一前一後）。結果會顯示在 ✓ Selected 底下，這裡示範選了 Both。存檔前都可以改選。' } },
+      { demo: 'picked', target: function () { return document.querySelector('#_PHE_CX .cx-actions'); }, t: { en: 'Resolve all, then save', zh: '一次全選，然後存檔' },
+        b: { en: '<b>All Current</b> / <b>All Incoming</b> / <b>All Both</b> settle every conflict at once. <b>💾 Save</b> unlocks when no conflict is left unresolved; <b>Cancel</b> goes back to the editor with nothing saved and your text untouched.',
+             zh: '<b>All Current</b> / <b>All Incoming</b> / <b>All Both</b> 一次處理所有衝突。全部都選好後 <b>💾 Save</b> 才能按；<b>Cancel</b> 會回到編輯器，不存檔，你的內容也不會變。' } },
       { target: '#_PHE_SAVE', t: { en: 'Save', zh: '儲存' },
         b: { en: 'Enabled once you have changed something. While typing in the editor, ' + K('Ctrl') + K('S') + ' saves too. ✕ Cancel discards your changes.',
              zh: '有修改後才能按。在編輯器裡打字時也可以按 ' + K('Ctrl') + K('S') + ' 儲存。✕ Cancel 會放棄所有修改。' } },
@@ -3543,7 +3574,28 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
         b: { en: 'Open this guide again any time from here.', zh: '之後隨時可以從這裡再打開這份教學。' } }
     ];
 
-    var ov = null, hole = null, card = null, steps = [], idx = 0, enteredEdit = false;
+    var ov = null, hole = null, card = null, steps = [], idx = 0, enteredEdit = false, demoEl = null, demoKey = '';
+
+    /* The AutoMerge example: a fake conflict screen built from a made-up
+       document with the real merge code; nothing in it can be saved. */
+    var MG_DOC = {
+      en: { base: ['= Release plan =', 'Owner: Alice', 'Date: 2026-05-01', '- build', '- test', '- ship'],
+            mine: { 2: 'Date: 2026-05-08', 4: '- test on staging' }, theirs: { 0: '= Release plan (v2) =', 2: 'Date: 2026-05-15', 4: '- test (QA team)' }, label: 'Example' },
+      zh: { base: ['= 發佈計畫 =', '負責人：Alice', '日期：2026-05-01', '- 建置', '- 測試', '- 上線'],
+            mine: { 2: '日期：2026-05-08', 4: '- 在測試站測試' }, theirs: { 0: '= 發佈計畫（v2）=', 2: '日期：2026-05-15', 4: '- 測試（QA 組）' }, label: '示範' }
+    };
+    function mgText(d, ch) { return d.base.map(function (l, i) { return ch && ch[i] != null ? ch[i] : l; }).join('\n') + '\n'; }
+    function demoOff() { if (demoEl && demoEl.parentNode) demoEl.parentNode.removeChild(demoEl); demoEl = null; demoKey = ''; }
+    function syncDemo(st) {
+      if (!st.demo) { demoOff(); return; }
+      var key = st.demo + '|' + lang;
+      if (key === demoKey && demoEl && demoEl.isConnected) return;
+      demoOff();
+      var d = MG_DOC[lang], segs = threeWayMerge(mgText(d), mgText(d, d.mine), mgText(d, d.theirs));
+      demoEl = showConflictUI(segs, 0, function () { }, function () { }, d.label);
+      demoEl.classList.add('phe-demo'); demoKey = key;
+      if (st.demo === 'picked') { var b = demoEl.querySelector('.cx-block ._CB'); if (b) b.click(); }
+    }
     var tourBtn = document.getElementById('_PHE_TOUR_BTN');
     function label() { tourBtn.textContent = UI[lang].btn; tourBtn.title = UI[lang].btnTip; }
     label();
@@ -3587,6 +3639,7 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
 
     function render() {
       var s = steps[idx], L = UI[lang], last = idx === steps.length - 1;
+      syncDemo(s);
       card.innerHTML =
         '<div class="phe-tour-top"><span class="phe-tour-count">' + (idx + 1) + L.of + steps.length + '</span>' +
         '<span class="phe-seg phe-tour-lang">' +
@@ -3679,6 +3732,7 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', place);
       ov.parentNode.removeChild(ov); ov = hole = card = null;
+      demoOff();
       if (enteredEdit && $.active) document.getElementById('_PHE_EDIT').click();
       enteredEdit = false;
       tourBtn.focus({ preventScroll: true });
