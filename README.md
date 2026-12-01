@@ -21,6 +21,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
 - Dragging the divider, switching view mode or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
 - **Edit / Both / View modes** (like HackMD) replace the Half/Full toggle: editor only, side by side, or preview only, with `Ctrl-Alt-E` / `B` / `V` shortcuts. The reading position is kept when switching and the last mode is remembered.
+- **Consistent look**: one set of colours, buttons, corner radii and fonts across the toolbar, find bar, table editor, floating buttons, minimap tooltip, merge-conflict screen and loader, following Phabricator's light/dark theme. Fixes dark-theme editor text, light-theme table editor buttons and the always-dark merge-conflict screen.
 - **Undo / Redo for every edit**: `Ctrl-Z` undoes and `Ctrl-Y` / `Ctrl-Shift-Z` redo any change to the text — typing, hotkeys, auto-pairing, Tab/Enter handling, the `!!` button, Find & Replace, the table editor, table paste, Phabricator's toolbar buttons and AutoMerge. Continuous typing is undone as one step instead of one character at a time.
 
 ## v2.3.1 Changes
