@@ -15,6 +15,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Current version: `v2.5.0`
 
 ## v2.5.0 Changes
+- **AutoMerge in the guided tour**: four new steps explain merging — a picture of how changes on different lines are combined, then a made-up conflict screen (labelled *Example* / *示範*, nothing can be saved from it) that walks through Current / Incoming / Both, the ✓ Selected result, the All … buttons, Save and Cancel.
 - **Day / night switch**: a sliding ☀️ / 🌙 switch left of the Guide button switches between light and dark with a short fade. In Edit Mode it themes the panes, syntax highlight, popovers and the rendered preview content (Phabricator's preview box and header, tables, code, quotes, callouts, mentions); outside Edit Mode it also switches the Phabricator page itself (its colours are flipped, photos kept as they are). The choice is remembered; right-click goes back to following the page's own theme. The guided tour has a step for it.
 - **AutoMerge** could save the wrong text. Overlapping edits were paired one-to-one, so a wide edit on one side covering two separate edits on the other produced mixed text; choosing "Incoming"/"Current" in the conflict screen could silently drop unchanged lines around the conflict; choosing a deletion left a stray blank line; and a clean merge dropped the document's final newline. The merge is now a proper three-way (diff3-style) merge: overlapping changes form one region and each side of a conflict is that side's full text for the region. Saving when nobody else changed the document no longer asks for confirmation.
 - the minimap in **Add comment** and **Edit comment** listed a phantom "Event Timeline" heading (a screen-reader-only heading Phabricator puts in every timeline) and, for Add comment, put every heading at the top because Phabricator keeps the preview panel hidden until there is text. Hidden headings are ignored, the preview panel is kept visible while editing, and the inline preview is taken from the editor's own container. In page mode, the draft in the comment preview is no longer listed as a comment.
@@ -139,6 +140,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Click **？ Guide / ？ 教學** in the toolbar for a step-by-step walkthrough: the page is dimmed and each control is highlighted in turn with a short explanation.
 - Switch between **EN** and **中文** on the card at any time (defaults to the browser language and is remembered). Navigate with Next / Back / Skip or `→` / `←` / `Enter` / `Esc`.
 - Editor steps enter Edit Mode by themselves and the tour leaves it again afterwards; on pages without an editor those steps are skipped.
+- AutoMerge is shown with an example: a picture of how changes to different lines combine, then a made-up conflict screen to walk through choosing Current / Incoming / Both and saving. It is only a demonstration; nothing in it is saved.
 
 ### Comment Block ID
 - Displays a block ID next to each timeline comment (e.g. `T1234#12345`). Click to copy to clipboard.
