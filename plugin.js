@@ -286,21 +286,36 @@ a.phabricator-remarkup-embed-image img{background:white;}
       'position:fixed;top:' + pt + 'px;bottom:0;left:' + $.lpct + '%;transform:translateX(-50%);' +
       'width:7px;z-index:999998;background:' + DVBG + ';display:block;');
   }
-  function updateSplit(pct) {
-    $.lpct = Math.max(15, Math.min(85, pct));
-    if ($.active) {
-      if ($.remarkEl) applyLeft($.remarkEl);
-      if ($.previewEl) applyRight($.previewEl);
-      applyDivider();
-      positionMinimap();
-    }
+  /* Changing a pane's width rewraps its text, so a fixed scrollTop lands on a
+     different line afterwards.  Remember where the editor was (as a fraction
+     of its scroll range), relayout, then put the editor back there and
+     realign the preview to it. */
+  function editorScrollFraction() {
+    var ta = $.activeTA; if (!ta) return null;
+    var max = ta.scrollHeight - ta.clientHeight;
+    return max > 0 ? ta.scrollTop / max : 0;
   }
-  window.addEventListener('resize', function () {
+  function relayoutPanes(frac) {
     if (!$.active) return;
+    if (frac === undefined) frac = editorScrollFraction();
     if ($.remarkEl) applyLeft($.remarkEl);
     if ($.previewEl) applyRight($.previewEl);
     applyDivider();
     positionMinimap();
+    var ta = $.activeTA;
+    if (frac == null || !ta) return;
+    ta.scrollTop = frac * Math.max(0, ta.scrollHeight - ta.clientHeight);
+    if ($.syncer) $.syncer.syncFromEditor();
+  }
+  function updateSplit(pct, frac) {
+    $.lpct = Math.max(15, Math.min(85, pct));
+    relayoutPanes(frac);
+  }
+  /* By the time 'resize' fires the text has already rewrapped, so use the
+     fraction recorded on the editor's last scroll instead of measuring now. */
+  var _lastEdFrac = null;
+  window.addEventListener('resize', function () {
+    relayoutPanes(_lastEdFrac != null ? _lastEdFrac : undefined);
   });
 
   /* ════════════════════════════════════════════════════════════
@@ -1591,13 +1606,33 @@ a.phabricator-remarkup-embed-image img{background:white;}
   });
 
   var DIV = document.createElement('div'); DIV.id = '_PHE_DIV'; document.body.appendChild(DIV);
-  DIV.addEventListener('mousedown', function (e) { $.drag = true; DIV.classList.add('drag'); e.preventDefault(); });
-  document.addEventListener('mousemove', function (e) { if (!$.drag) return; updateSplit((e.clientX / window.innerWidth) * 100); });
-  document.addEventListener('mouseup', function () { if ($.drag) { $.drag = false; DIV.classList.remove('drag'); } });
+  /* The editor position is captured once at drag start and restored after
+     every step, so it does not accumulate rounding drift while dragging.
+     Relayout is throttled to one per frame. */
+  var _dragFrac = null, _dragRaf = 0, _dragX = 0;
+  DIV.addEventListener('mousedown', function (e) {
+    $.drag = true; DIV.classList.add('drag'); e.preventDefault();
+    _dragFrac = editorScrollFraction();
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!$.drag) return;
+    _dragX = e.clientX;
+    if (_dragRaf) return;
+    _dragRaf = requestAnimationFrame(function () {
+      _dragRaf = 0;
+      if ($.drag) updateSplit((_dragX / window.innerWidth) * 100, _dragFrac);
+    });
+  });
+  document.addEventListener('mouseup', function () {
+    if (!$.drag) return;
+    $.drag = false; DIV.classList.remove('drag');
+    if (_dragRaf) { cancelAnimationFrame(_dragRaf); _dragRaf = 0; updateSplit((_dragX / window.innerWidth) * 100, _dragFrac); }
+    _dragFrac = null;
+  });
 
   document.getElementById('_PHE_HALF').addEventListener('click', function () {
     _half = !_half; this.textContent = _half ? '⇔ Full' : '⇔ Half';
-    if ($.active) { if ($.remarkEl) applyLeft($.remarkEl); if ($.previewEl) applyRight($.previewEl); applyDivider(); positionMinimap(); }
+    relayoutPanes();
   });
 
   /* Measure the actual 'normal' line-height for a textarea's font.
@@ -1974,6 +2009,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
         watchBackdropLayout(ta);
         ta.addEventListener('scroll', function () {
           var st = ta.scrollTop;
+          _lastEdFrac = editorScrollFraction();
           /* Backdrop: use ScrollTimeline animation when available (compositor thread,
              zero lag); otherwise fall back to manual transform (1-frame lag). */
           if ($.backdrop) {
@@ -2015,7 +2051,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     } else {
       if ($.syncer) { $.syncer.destroy(); $.syncer = null; }
       unwatchBackdropLayout();
-      $.activeTA = null; $.assistBar = null;
+      $.activeTA = null; $.assistBar = null; _lastEdFrac = null;
       clearTimeout(_pvTimer);
       stopPreviewWait();
       stopMinimap();
