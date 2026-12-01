@@ -21,6 +21,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
 - Dragging the divider, switching view mode or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
 - **Edit / Both / View modes** (like HackMD) replace the Half/Full toggle: editor only, side by side, or preview only, with `Ctrl-Alt-E` / `B` / `V` shortcuts. The reading position is kept when switching and the last mode is remembered.
+- **Two-way Locate**: selecting text in the editor now highlights the matching text in the preview, as well as the other way round. Matching ignores formatting, so selections crossing bold, links, table pipes or headings — or ending mid-word — are found reliably, including the right copy of repeated text.
 - **Table auto-detect**: selecting any part of a table (even part of one cell, with the mouse or the keyboard) shows the Table Editor button for exactly the rows the selection touches. Rows with empty cells are recognised and keep their columns.
 - **Guided tour (English / 中文)**: the "？ Guide / ？ 教學" toolbar button walks through every feature step by step, highlighting each control. Switch language on the card; ← / → / Esc to navigate.
 - **Consistent look**: one set of colours, buttons, corner radii and fonts across the toolbar, find bar, table editor, floating buttons, minimap tooltip, merge-conflict screen and loader, following Phabricator's light/dark theme. Fixes dark-theme editor text, light-theme table editor buttons and the always-dark merge-conflict screen.
@@ -57,7 +58,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - **View modes** (like HackMD) — `✎ Edit` shows only the editor, `⇔ Both` shows editor and preview side by side, `👁 View` shows only the preview. Switch with the toolbar or `Ctrl-Alt-E` / `Ctrl-Alt-B` / `Ctrl-Alt-V`; the reading position is kept and the last mode is remembered. The hidden pane keeps following along, so the minimap still navigates in Edit and View.
 - **Adjustable split pane** — drag the divider between editor and preview to resize (15%–85%)
 - **Scroll sync** — editor and preview scroll positions are synchronized
-- **Locate** — selecting text in the rendered preview highlights and scrolls to the matching source text in the editor (toggle with the "⇄ Locate" button); supports LaTeX blocks
+- **Locate** — select text in the editor **or** in the preview and the matching text is highlighted (and scrolled into view) on the other side. Formatting is ignored when matching, so a selection that crosses `**bold**`, links or table pipes, or stops halfway through a word, still finds its counterpart. Toggle with the "⇄ Locate" button; supports LaTeX blocks
 - **Auto Update toggle** — switch off live preview re-rendering on every keystroke and refresh manually with the floating "↻ Update" button instead (useful for long documents)
 - **Syntax highlight backdrop** — headings, bold, lists, brackets, and other Remarkup syntax are highlighted with color blocks in the editor
 - Hotkeys:

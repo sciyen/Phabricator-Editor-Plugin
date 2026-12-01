@@ -333,6 +333,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
 #_PHE_TOUR .phe-tour-actions .sp{flex:1;}
 #_PHE_TOUR .phe-tour-skip{background:none;border:none;padding:4px 2px;color:var(--phe-muted);cursor:pointer;font:12px var(--phe-font);}
 #_PHE_TOUR .phe-tour-skip:hover{color:var(--phe-text);text-decoration:underline;}
+::highlight(phe-locate){background-color:rgba(${TK.accentRgb},.32);}
+#_PHE_LOCATE_LAYER{position:fixed;inset:0;pointer-events:none;z-index:9991;}
+.phe-locate-box{position:fixed;background:rgba(var(--phe-accent-rgb),.32);border-radius:2px;}
 `;
     document.head.appendChild(s);
   })();
@@ -364,19 +367,26 @@ a.phabricator-remarkup-embed-image img{background:white;}
   var UNDO_MAX = 500, UNDO_MERGE_MS = 1000;
 
   /* Scroll the textarea just enough to show character `pos`. */
-  function revealInTextarea(ta, pos) {
-    if (!ta.parentElement || ta.scrollHeight <= ta.clientHeight) return;
+  /* scrollTop that brings character `pos` into view, or null when it already is. */
+  function textareaRevealTop(ta, pos) {
+    if (!ta.parentElement || ta.scrollHeight <= ta.clientHeight) return null;
     var m = document.createElement('div');
     m.className = 'phe-bd'; m.style.visibility = 'hidden';
     ta.parentElement.insertBefore(m, ta);
     syncBackdropStyles(ta, m, null);
     m.textContent = _nativeValue.get.call(ta).substring(0, pos);
-    var sp = document.createElement('span'); sp.textContent = '​'; m.appendChild(sp);
+    var sp = document.createElement('span'); sp.textContent = '\u200b'; m.appendChild(sp);
     var y = sp.offsetTop, h = sp.offsetHeight || 16;
     m.parentElement.removeChild(m);
     var st = ta.scrollTop, ch = ta.clientHeight;
-    if (y < st || y + h > st + ch) ta.scrollTop = Math.max(0, y - Math.round(ch / 3));
+    return (y < st || y + h > st + ch) ? Math.max(0, y - Math.round(ch / 3)) : null;
   }
+  /* Scroll the textarea just enough to show character `pos`. */
+  function revealInTextarea(ta, pos) {
+    var t = textareaRevealTop(ta, pos);
+    if (t != null) ta.scrollTop = t;
+  }
+
 
   function makeUndoable(ta) {
     if (!ta || ta.tagName !== 'TEXTAREA' || ta._pheUndo) return;
@@ -747,6 +757,16 @@ a.phabricator-remarkup-embed-image img{background:white;}
       return interp(Math.min(a.lineY[li], a.ta[a.ta.length - 1]), a.ta, a.pv);
     };
     /* Lock editor→preview sync; resume automatically on next user wheel/touch scroll */
+    /* Scroll one pane without the other following it (once). */
+    self.scrollPreviewQuietly = function (top) {
+      var p = pv(); if (!p) return;
+      holdEditor(); p.scrollTop = top;
+    };
+    self.scrollEditorQuietly = function (top) {
+      previewDriving = true; clearTimeout(pvLock);
+      pvLock = setTimeout(function () { previewDriving = false; }, LOCK_MS);
+      ta.scrollTop = top;
+    };
     self.lockEditorSync = function () {
       _lockedBySelection = true;
       if (_selLockCleanup) { _selLockCleanup(); }
@@ -767,49 +787,6 @@ a.phabricator-remarkup-embed-image img{background:white;}
       if (mirror.parentElement) mirror.parentElement.removeChild(mirror);
       cache = null;
     };
-  }
-
-  /* ════════════════════════════════════════════════════════════
-     PREVIEW → EDITOR SELECTION SYNC
-     Selecting text in the rendered preview pane highlights the
-     corresponding text in the edit textarea.
-     ════════════════════════════════════════════════════════════ */
-  var _prevSelTimer = null;
-  var _previewSelSyncEnabled = true;
-
-  function clearPreviewSelHighlight() {
-    if ($.selHighlight) $.selHighlight.innerHTML = '';
-    var g = document.getElementById('_PHE_SEL_GLOW');
-    if (g) g.style.animation = 'none';
-  }
-
-  /* Walk text nodes of root; return cumulative char offset up to targetNode+targetOffset */
-  function getNodeTextOffset(root, targetNode, targetOffset) {
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
-    var total = 0, node;
-    while ((node = walker.nextNode())) {
-      if (node === targetNode) return total + targetOffset;
-      total += node.nodeValue.length;
-    }
-    return total;
-  }
-
-  /* Count non-overlapping occurrences of needle in haystack strictly before pos */
-  function countOccurrencesBefore(haystack, needle, pos) {
-    if (!needle) return 0;
-    var count = 0, idx = 0;
-    while ((idx = haystack.indexOf(needle, idx)) !== -1 && idx < pos) { count++; idx += needle.length; }
-    return count;
-  }
-
-  /* Return the n-th (0-based) occurrence index of needle in haystack, or -1 */
-  function nthOccurrence(haystack, needle, n) {
-    var idx = 0, count = 0;
-    while ((idx = haystack.indexOf(needle, idx)) !== -1) {
-      if (count === n) return idx;
-      count++; idx += needle.length;
-    }
-    return -1;
   }
 
   /* If selection is inside rendered LaTeX, return candidate raw-source strings to search in textarea */
@@ -841,77 +818,271 @@ a.phabricator-remarkup-embed-image img{background:white;}
     return mkCands(katexEl.getAttribute('aria-label'));
   }
 
+  /* ════════════════════════════════════════════════════════════
+     LOCATE — matching highlight between editor and preview
+     Selecting text on either side highlights the same text on the other.
+
+     The two sides never hold exactly the same characters: the source has
+     markup (**, //, `, [[target|text]], | table pipes, = headings…) and
+     parts that are never shown (link targets, {F123} embeds, ``` fences);
+     the preview has generated text (object titles, …) and different
+     whitespace.  So both sides are reduced to their letters and digits
+     (lower-cased, CJK included), each remembering where every character
+     came from, and the two strings are aligned character by character,
+     re-synchronising over the stretches that exist on one side only.  A
+     selection is mapped through that alignment: whatever visible
+     characters it covers are highlighted on the other side, wherever its
+     edges fall.  LaTeX keeps a dedicated lookup of its TeX source.
+     ════════════════════════════════════════════════════════════ */
+  var _prevSelTimer = null;
+  var _previewSelSyncEnabled = true;
+  var _pvTextVer = 0;
+  var WORD_RE = /[\p{L}\p{N}]/u;
+
+  function lowerChar(c) { var l = c.toLowerCase(); return l.length === 1 ? l : c; }
+
+  /* Source side: visible letters/digits and their positions in the text. */
+  var _srcProj = null;
+  function srcProjection(text) {
+    if (_srcProj && _srcProj.text === text) return _srcProj;
+    var hide = new Uint8Array(text.length), m, re;
+    function mark(a, b) { for (var i = a; i < b; i++) hide[i] = 1; }
+    re = /\[\[[^|\]\n]*\|/g; while ((m = re.exec(text))) mark(m.index, m.index + m[0].length);           /* [[target|text]] */
+    re = /\]\([^)\n]*\)/g; while ((m = re.exec(text))) mark(m.index + 1, m.index + m[0].length);         /* [text](url) */
+    re = /\{(?:[FM]\d+|icon\b|img\b)[^{}\n]*\}/g; while ((m = re.exec(text))) mark(m.index, m.index + m[0].length); /* embeds */
+    re = /^\s*```.*$/gm; while ((m = re.exec(text))) { mark(m.index, m.index + m[0].length); if (!m[0].length) re.lastIndex++; }
+    var chars = [], pos = [];
+    for (var i = 0; i < text.length; i++) {
+      if (hide[i]) continue;
+      var c = text.charAt(i);
+      if (WORD_RE.test(c)) { chars.push(lowerChar(c)); pos.push(i); }
+    }
+    _srcProj = { text: text, s: chars.join(''), pos: pos };
+    return _srcProj;
+  }
+
+  /* Preview side: visible letters/digits and the text node + offset of each. */
+  var LOCATE_SKIP = 'script,style,.katex-mathml,.MathJax_Preview,[aria-hidden="true"]';
+  var _renProj = null;
+  function renProjection(root) {
+    if (_renProj && _renProj.root === root && _renProj.ver === _pvTextVer) return _renProj;
+    var nodes = [], offs = [], chars = [];
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var sk = n.parentElement && n.parentElement.closest(LOCATE_SKIP);
+        return sk && root.contains(sk) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var n;
+    while ((n = w.nextNode())) {
+      var v = n.nodeValue;
+      for (var i = 0; i < v.length; i++) {
+        var c = v.charAt(i);
+        if (WORD_RE.test(c)) { chars.push(lowerChar(c)); nodes.push(n); offs.push(i); }
+      }
+    }
+    _renProj = { root: root, ver: _pvTextVer, s: chars.join(''), nodes: nodes, offs: offs };
+    return _renProj;
+  }
+
+  /* Character alignment of a and b: ab[i] = index in b matched to a[i]
+     (or -1), ba likewise.  On a mismatch, look ahead for the next K-char
+     anchor on either side and skip whichever side needs the shorter jump. */
+  function alignSeq(a, b) {
+    var n = a.length, m = b.length, ab = new Int32Array(n), ba = new Int32Array(m);
+    ab.fill(-1); ba.fill(-1);
+    var i = 0, j = 0, K = 6, W = 4000;
+    while (i < n && j < m) {
+      if (a.charCodeAt(i) === b.charCodeAt(j)) { ab[i] = j; ba[j] = i; i++; j++; continue; }
+      var pj = -1, pi = -1;
+      if (i + K <= n) { pj = b.substring(j, j + W + K).indexOf(a.substr(i, K)); }
+      if (j + K <= m) { pi = a.substring(i, i + W + K).indexOf(b.substr(j, K)); }
+      if (pj < 0 && pi < 0) { i++; j++; continue; }            /* changed character */
+      if (pi < 0 || (pj >= 0 && pj <= pi)) j += pj; else i += pi; /* text on one side only */
+    }
+    return { ab: ab, ba: ba };
+  }
+
+  var _align = null;
+  function locateAlignment() {
+    var ta = $.activeTA, pv = $.previewEl;
+    if (!ta || !pv) return null;
+    var A = srcProjection(ta.value), B = renProjection(pv);
+    if (!_align || _align.A !== A || _align.B !== B) {
+      var r = alignSeq(A.s, B.s);
+      _align = { A: A, B: B, ab: r.ab, ba: r.ba };
+    }
+    return _align;
+  }
+  function lowerBound(arr, x) { var lo = 0, hi = arr.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (arr[mid] < x) lo = mid + 1; else hi = mid; } return lo; }
+
+  /* Source range [s, e) → DOM Range in the preview, or null. */
+  function srcRangeToPreview(s, e) {
+    var al = locateAlignment(); if (!al) return null;
+    var P = al.A.pos, B = al.B, lo = lowerBound(P, s), hi = lowerBound(P, e) - 1;
+    var b0 = -1, b1 = -1, k;
+    for (k = lo; k <= hi; k++) if (al.ab[k] >= 0) { if (b0 < 0) b0 = al.ab[k]; b1 = al.ab[k]; }
+    var r = document.createRange();
+    try {
+      if (b0 >= 0) {
+        r.setStart(B.nodes[b0], B.offs[b0]); r.setEnd(B.nodes[b1], B.offs[b1] + 1);
+        return r;
+      }
+      /* nothing visible selected (e.g. just {F123}): point between the
+         nearest matched neighbours, which is where it was rendered */
+      var L = lo - 1; while (L >= 0 && al.ab[L] < 0) L--;
+      var R = hi + 1; while (R < P.length && al.ab[R] < 0) R++;
+      if (L < 0 && R >= P.length) return null;
+      if (L >= 0) r.setStart(B.nodes[al.ab[L]], B.offs[al.ab[L]] + 1); else r.setStart(B.nodes[al.ab[R]], B.offs[al.ab[R]]);
+      if (R < P.length) r.setEnd(B.nodes[al.ab[R]], B.offs[al.ab[R]]); else r.collapse(true);
+      return r;
+    } catch (err) { return null; }
+  }
+
+  /* DOM Range in the preview → source range {start, end}, or null. */
+  function previewRangeToSrc(range) {
+    var al = locateAlignment(); if (!al) return null;
+    var B = al.B, n = B.nodes.length;
+    function cmp(k, d) { try { return range.comparePoint(B.nodes[k], B.offs[k] + d); } catch (e) { return 1; } }
+    var lo = 0, hi = n, mid;
+    while (lo < hi) { mid = (lo + hi) >> 1; if (cmp(mid, 0) < 0) lo = mid + 1; else hi = mid; }
+    var first = lo;
+    hi = n;
+    while (lo < hi) { mid = (lo + hi) >> 1; if (cmp(mid, 1) <= 0) lo = mid + 1; else hi = mid; }
+    var last = lo - 1, a0 = -1, a1 = -1;
+    for (var k = first; k <= last; k++) if (al.ba[k] >= 0) { if (a0 < 0) a0 = al.ba[k]; a1 = al.ba[k]; }
+    if (a0 < 0) return null;
+    return { start: al.A.pos[a0], end: al.A.pos[a1] + 1 };
+  }
+
+  /* ── marks ── */
+  function glowAt(r) {
+    if (!r || !(r.width > 0 || r.height > 0)) return;
+    var g = document.getElementById('_PHE_SEL_GLOW');
+    if (!g) { g = document.createElement('div'); g.id = '_PHE_SEL_GLOW'; document.body.appendChild(g); }
+    g.style.cssText = 'position:fixed;pointer-events:none;z-index:9992;border-radius:2px;' +
+      'top:' + r.top + 'px;left:' + r.left + 'px;width:' + Math.max(2, r.width) + 'px;height:' + r.height + 'px;animation:none;';
+    void g.offsetWidth;
+    g.style.animation = 'phe-glow-ring 1.4s ease-out forwards';
+  }
+  /* editor side: drawn in the selection backdrop */
+  function clearPreviewSelHighlight() {
+    if ($.selHighlight) $.selHighlight.innerHTML = '';
+    var g = document.getElementById('_PHE_SEL_GLOW');
+    if (g) g.style.animation = 'none';
+  }
+  function showEditorMark(start, end) {
+    var ta = $.activeTA, taValue = ta.value;
+    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    $.selHighlight.innerHTML =
+      esc(taValue.substring(0, start)) +
+      '<span class="phe-preview-sel">' + esc(taValue.substring(start, end)) + '</span>' +
+      esc(taValue.substring(end)).replace(/\n$/, '\n\n');
+    /* scroll the editor only if the match is off-screen, without dragging the preview along */
+    var t = textareaRevealTop(ta, start);
+    if (t != null) { if ($.syncer) $.syncer.scrollEditorQuietly(t); else ta.scrollTop = t; }
+    $.selHighlight.scrollTop = ta.scrollTop;
+    var span = $.selHighlight.querySelector('.phe-preview-sel');
+    if (span) glowAt(span.getBoundingClientRect());
+  }
+  /* preview side: CSS Custom Highlight API (no DOM change in the preview),
+     or positioned boxes where it isn't available */
+  var _hasHighlightApi = typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function';
+  var _pvMarkRange = null, _pvMarkLayer = null;
+  function drawPreviewBoxes() {
+    if (!_pvMarkLayer) return;
+    _pvMarkLayer.innerHTML = '';
+    if (!_pvMarkRange || !$.previewEl) return;
+    var pr = $.previewEl.getBoundingClientRect();
+    Array.prototype.forEach.call(_pvMarkRange.getClientRects(), function (r) {
+      if (r.bottom < pr.top || r.top > pr.bottom) return;
+      var d = document.createElement('div'); d.className = 'phe-locate-box';
+      d.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
+      _pvMarkLayer.appendChild(d);
+    });
+  }
+  function clearPreviewMark() {
+    _pvMarkRange = null;
+    if (_hasHighlightApi) CSS.highlights.delete('phe-locate');
+    if (_pvMarkLayer) _pvMarkLayer.innerHTML = '';
+  }
+  function showPreviewMark(range) {
+    var pv = $.previewEl;
+    _pvMarkRange = range;
+    if (_hasHighlightApi) CSS.highlights.set('phe-locate', new Highlight(range));
+    else if (!_pvMarkLayer) {
+      _pvMarkLayer = document.createElement('div'); _pvMarkLayer.id = '_PHE_LOCATE_LAYER';
+      document.body.appendChild(_pvMarkLayer);
+      document.addEventListener('scroll', function () { if (_pvMarkRange) drawPreviewBoxes(); }, true);
+    }
+    var r = range.getBoundingClientRect(), pr = pv.getBoundingClientRect();
+    if (r.top < pr.top || r.bottom > pr.bottom) {
+      var t = Math.max(0, pv.scrollTop + (r.top - pr.top) - pv.clientHeight * 0.35);
+      if ($.syncer) $.syncer.scrollPreviewQuietly(t); else pv.scrollTop = t;
+      r = range.getBoundingClientRect();
+    }
+    if (!_hasHighlightApi) drawPreviewBoxes();
+    glowAt(r);
+  }
+
+  /* ── preview selection → editor ── */
   function syncPreviewSelectionToEditor() {
     if (!$.active || !$.previewEl || !$.activeTA || !$.selHighlight) return;
-    if (!_previewSelSyncEnabled) return;
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) { clearPreviewSelHighlight(); return; }
     var range = sel.getRangeAt(0);
     if (!$.previewEl.contains(range.commonAncestorContainer)) { clearPreviewSelHighlight(); return; }
-    var taValue = $.activeTA.value;
-    var idx = -1, searchText = '';
-    /* 1. LaTeX: try each candidate format against textarea */
+    var taValue = $.activeTA.value, start = -1, end = -1;
+    /* 1. LaTeX: find its TeX source */
     var latexCands = getLatexCandidates(range);
     if (latexCands) {
       for (var ci = 0; ci < latexCands.length; ci++) {
         var fi = taValue.indexOf(latexCands[ci]);
-        if (fi >= 0) { idx = fi; searchText = latexCands[ci]; break; }
+        if (fi >= 0) { start = fi; end = fi + latexCands[ci].length; break; }
       }
     }
-    /* 2. Regular text: use occurrence-order matching */
-    if (idx < 0) {
-      var selText = sel.toString();
-      if (!selText) { clearPreviewSelHighlight(); return; }
-      var previewText = $.previewEl.textContent;
-      var selStart = getNodeTextOffset($.previewEl, range.startContainer, range.startOffset);
-      var nth = countOccurrencesBefore(previewText, selText, selStart);
-      idx = nthOccurrence(taValue, selText, nth);
-      if (idx < 0) idx = taValue.indexOf(selText);
-      if (idx < 0) { clearPreviewSelHighlight(); return; }
-      searchText = selText;
+    /* 2. everything else: through the character alignment */
+    if (start < 0) {
+      var m = previewRangeToSrc(range);
+      if (m) { start = m.start; end = m.end; }
     }
-    var len = searchText.length;
-    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-    $.selHighlight.innerHTML =
-      esc(taValue.substring(0, idx)) +
-      '<span class="phe-preview-sel">' + esc(taValue.substring(idx, idx + len)) + '</span>' +
-      esc(taValue.substring(idx + len)).replace(/\n$/, '\n\n');
-    /* Sync selHighlight to current textarea position before checking visibility */
-    $.selHighlight.scrollTop = $.activeTA.scrollTop;
-    var span = $.selHighlight.querySelector('.phe-preview-sel');
-    if (!span) return;
-    /* If highlight is already visible in the editor viewport, don't scroll at all */
-    var taRect = $.activeTA.getBoundingClientRect();
-    var spRect = span.getBoundingClientRect();
-    var spVisible = spRect.top >= taRect.top && spRect.bottom <= taRect.bottom;
-    if (!spVisible) {
-      /* Scroll editor to show highlight; lock sync so preview pane doesn't jump */
-      if ($.syncer) $.syncer.lockEditorSync();
-      var cs = getComputedStyle($.activeTA);
-      var lh = parseFloat(cs.lineHeight) || 20;
-      var pt = parseFloat(cs.paddingTop) || 18;
-      var linesBefore = taValue.substring(0, idx).split('\n').length - 1;
-      var targetScroll = Math.max(0, linesBefore * lh + pt - $.activeTA.clientHeight * 0.35);
-      $.activeTA.scrollTop = targetScroll;
-      $.selHighlight.scrollTop = targetScroll;
-      spRect = span.getBoundingClientRect();
-    }
-    /* Glow ring: fixed-position overlay (no overflow clipping) */
-    if (spRect.width > 0 && spRect.height > 0) {
-      var g = document.getElementById('_PHE_SEL_GLOW');
-      if (!g) { g = document.createElement('div'); g.id = '_PHE_SEL_GLOW'; document.body.appendChild(g); }
-      g.style.cssText = 'position:fixed;pointer-events:none;z-index:9992;border-radius:2px;' +
-        'top:' + spRect.top + 'px;left:' + spRect.left + 'px;' +
-        'width:' + spRect.width + 'px;height:' + spRect.height + 'px;animation:none;';
-      void g.offsetWidth;
-      g.style.animation = 'phe-glow-ring 1.4s ease-out forwards';
-    }
+    if (start < 0) { clearPreviewSelHighlight(); return; }
+    clearPreviewMark();
+    showEditorMark(start, end);
   }
 
-  document.addEventListener('selectionchange', function () {
-    clearTimeout(_prevSelTimer);
-    _prevSelTimer = setTimeout(syncPreviewSelectionToEditor, 80);
+  /* ── editor selection → preview ── */
+  function syncEditorSelectionToPreview() {
+    var ta = $.activeTA;
+    if (!$.active || !ta || !$.previewEl || _viewMode === 'edit') return;
+    var s = ta.selectionStart, e = ta.selectionEnd;
+    if (s === e) { clearPreviewMark(); return; }
+    var r = srcRangeToPreview(s, e);
+    if (!r) { clearPreviewMark(); return; }
+    clearPreviewSelHighlight();
+    showPreviewMark(r);
+  }
+
+  function onLocateSelection() {
+    if (!$.active || !_previewSelSyncEnabled) return;
+    var ta = $.activeTA, sel = window.getSelection();
+    var inPreview = sel && !sel.isCollapsed && sel.rangeCount && $.previewEl &&
+      $.previewEl.contains(sel.getRangeAt(0).commonAncestorContainer);
+    if (inPreview) { syncPreviewSelectionToEditor(); return; }
+    if (ta && document.activeElement === ta) { syncEditorSelectionToPreview(); return; }
+    clearPreviewSelHighlight();
+  }
+  function schedLocate() { clearTimeout(_prevSelTimer); _prevSelTimer = setTimeout(onLocateSelection, 80); }
+  document.addEventListener('selectionchange', schedLocate);
+  /* textarea selections don't always raise 'selectionchange' */
+  ['select', 'mouseup', 'keyup'].forEach(function (t) {
+    document.addEventListener(t, function (e) { if (e.target && e.target === $.activeTA) schedLocate(); }, true);
   });
+  /* typing moves text around: drop stale marks */
+  document.addEventListener('input', function (e) {
+    if (e.target && e.target === $.activeTA) { clearPreviewMark(); clearPreviewSelHighlight(); }
+  }, true);
+
 
   /* ════════════════════════════════════════════════════════════
      MINIMAP TOC
@@ -1266,6 +1437,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   function schedRebuild(d) { clearTimeout(_mmRebuildTimer); _mmRebuildTimer = setTimeout(rebuildMinimap, d || 400); }
   /* Preview content changed: heading positions used for scroll sync are stale. */
   function onPreviewMutated() {
+    _pvTextVer++;
     if ($.syncer) $.syncer.invalidate();
     schedRebuild(250);
   }
@@ -1891,7 +2063,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     '<button class="ph-btn" data-m="both" title="Editor and preview side by side (Ctrl+Alt+B)">⇔ Both</button>' +
     '<button class="ph-btn" data-m="view" title="Preview only (Ctrl+Alt+V)">👁 View</button></span>' +
     '<button id="_PHE_FINDBTN" class="ph-btn">🔍 Find</button>' +
-    '<button id="_PHE_PVSEL" class="ph-btn on">⇄ Locate</button>' +
+    '<button id="_PHE_PVSEL" class="ph-btn on" title="Select text in the editor or the preview to highlight the same text on the other side">⇄ Locate</button>' +
     '<label class="phe-sw" title="Auto Preview"><input type="checkbox" id="_PHE_AUTOPREVIEW_CB" checked><span class="phe-sw-track"></span><span class="phe-sw-lbl">Auto Update</span></label>' +
     '<div class="sep"></div>' +
     '<span class="phe-badge ok" title="Save runs a three-way merge against the latest server version">✓ AutoMerge</span>' +
@@ -1923,7 +2095,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   document.getElementById('_PHE_PVSEL').addEventListener('click', function () {
     _previewSelSyncEnabled = !_previewSelSyncEnabled;
     this.classList.toggle('on', _previewSelSyncEnabled);
-    if (!_previewSelSyncEnabled) clearPreviewSelHighlight();
+    if (!_previewSelSyncEnabled) { clearPreviewSelHighlight(); clearPreviewMark(); }
   });
   document.getElementById('_PHE_AUTOPREVIEW_CB').addEventListener('change', function () {
     $.autoPreview = this.checked;
@@ -2937,8 +3109,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
         b: { en: 'Search the text (match case, whole word) and replace one or all matches. ' + K('Enter') + ' in the search box finds the next one.',
              zh: '搜尋內文（可區分大小寫、全字比對），並取代一個或全部。在搜尋框按 ' + K('Enter') + ' 找下一個。' } },
       { target: '#_PHE_PVSEL', t: { en: 'Locate', zh: 'Locate 對應定位' },
-        b: { en: 'Select text in the preview and the editor jumps to and highlights the matching source — LaTeX included.',
-             zh: '在預覽裡選取文字，編輯器會跳到對應的原始碼並標示出來，LaTeX 也可以。' } },
+        b: { en: 'Select text in the editor <b>or</b> in the preview and the same text is highlighted on the other side — even when the selection crosses formatting such as bold or links. Click to turn it off.',
+             zh: '在編輯器<b>或</b>預覽裡選取文字，另一邊會標示出相同的內容；就算選取範圍跨過粗體、連結等格式也找得到。點一下可以關閉。' } },
       { target: function () { return document.querySelector('#_PHE_TB .phe-sw'); }, t: { en: 'Auto Update', zh: '自動更新預覽' },
         b: { en: 'Re-renders the preview as you type. Turn it off for very long documents and use the ↻ Update button instead.',
              zh: '打字時自動重新產生預覽。文件很長時可以關掉，改用 ↻ Update 按鈕手動更新。' } },
@@ -2963,6 +3135,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
       { edit: true, target: function () { return $.previewEl; }, t: { en: 'Live preview', zh: '即時預覽' },
         b: { en: 'Scrolls together with the editor, lined up heading by heading, so images and tables don\'t throw it off.',
              zh: '跟著編輯器一起捲動，以標題為基準對齊，就算有圖片或表格也不會跑掉。' } },
+      { edit: true, target: function () { return $.previewEl; }, t: { en: 'Matching highlight', zh: '對應標示' },
+        b: { en: 'Try it: select a few words on either side. The matching text lights up on the other side and scrolls into view if needed. Formatting symbols are ignored, so selecting rendered bold text finds its **source**, and a selection that stops halfway through a word still works.',
+             zh: '試試看：在任一邊選取幾個字，另一邊的對應文字會亮起來，必要時自動捲過去。比對時會忽略格式符號，所以在預覽選粗體字也能找到原始碼的 **…**，選到一半的字也沒關係。' } },
       { target: '#_PHE_MM', t: { en: 'Minimap', zh: '小地圖' },
         b: { en: 'One bar per main heading. Hover a bar to unfold its sub-headings, click to jump there, right-click to mark it in red.',
              zh: '每條橫線是一個大標題。滑鼠移上去會展開小標題，點一下跳過去，按右鍵可以標成紅色做記號。' } },
