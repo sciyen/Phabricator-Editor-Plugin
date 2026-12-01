@@ -337,6 +337,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
 #_PHE_PVUPD:hover{background:var(--phe-accent-hover);}
 #_PHE_PVUPD:focus-visible,#_PHE_TBLBTN:focus-visible,#_PHE_HLBTN:focus-visible{outline:none;box-shadow:var(--phe-ring);}
 /* ── Guided tour ── */
+/* {icon square-o} / {icon check-square-o} in the preview: click to tick */
+.phe-pv .fa-square-o,.phe-pv .fa-check-square-o{cursor:pointer;border-radius:3px;}
+.phe-pv .fa-square-o:hover,.phe-pv .fa-check-square-o:hover{color:var(--phe-accent);box-shadow:0 0 0 3px rgba(var(--phe-accent-rgb),.2);}
 #_PHE_TOUR{position:fixed;inset:0;z-index:10000000;}
 #_PHE_TOUR .phe-tour-hole{position:fixed;border-radius:var(--phe-radius-lg);pointer-events:none;
   box-shadow:0 0 0 2px var(--phe-accent),0 0 0 9999px rgba(10,14,22,.62);
@@ -2620,6 +2623,57 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
     ta.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  /* ════════════════════════════════════════════════════════════
+     CHECKBOXES IN THE PREVIEW
+     {icon square-o} and {icon check-square-o} render as an empty / ticked
+     box.  Clicking one in the preview (Both or View) flips it in the source:
+     square-o <-> check-square-o, one undo step, the rest of the text and
+     the cursor untouched.  The n-th box in the preview is the n-th
+     {icon …} box in the source outside code (``` blocks and `inline`
+     code, which Phabricator shows literally); if the counts differ (a stale
+     preview) nothing is changed.
+     ════════════════════════════════════════════════════════════ */
+  var CB_SEL = '.fa-square-o,.fa-check-square-o';
+  function sourceCheckboxes(text) {
+    var out = [], inFence = false, pos = 0, re = /\{icon\s+(check-square-o|square-o)(?=[\s}])[^}\n]*\}/g;
+    text.split('\n').forEach(function (line) {
+      if (/^\s*```/.test(line)) inFence = !inFence;
+      else if (!inFence) {
+        var code = [], m;
+        line.replace(/`[^`]*`/g, function (c, o) { code.push([o, o + c.length]); return c; });
+        re.lastIndex = 0;
+        while ((m = re.exec(line))) {
+          var o = m.index;
+          if (code.some(function (c) { return o >= c[0] && o < c[1]; })) continue;
+          var ns = pos + o + m[0].indexOf(m[1], 5);
+          out.push({ start: ns, end: ns + m[1].length, checked: m[1] === 'check-square-o' });
+        }
+      }
+      pos += line.length + 1;
+    });
+    return out;
+  }
+  function previewCheckboxes() {
+    return Array.prototype.filter.call($.previewEl.querySelectorAll(CB_SEL), function (x) {
+      return !x.closest('pre, code, .remarkup-code-block, [id^="_PHE"]');
+    });
+  }
+  document.addEventListener('click', function (e) {
+    if (!$.active || !$.previewEl || !$.activeTA || e.button !== 0) return;
+    var ic = e.target.closest && e.target.closest(CB_SEL);
+    if (!ic || !$.previewEl.contains(ic)) return;
+    var icons = previewCheckboxes(), k = icons.indexOf(ic);
+    var ta = $.activeTA, src = sourceCheckboxes(ta.value);
+    if (k < 0 || icons.length !== src.length) return;
+    e.preventDefault(); e.stopPropagation();
+    var box = src[k], checked = box.checked;
+    ta.setRangeText(checked ? 'square-o' : 'check-square-o', box.start, box.end, 'preserve');
+    /* show it at once, before the preview re-renders */
+    ic.classList.toggle('fa-square-o', checked); ic.classList.toggle('fa-check-square-o', !checked);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    ta.dispatchEvent(new Event('change', { bubbles: true }));
+  }, true);
+
   var _hlFloatBtn = null;
   var _hlFloatTA = null;
   var _hlFloatGlobalBound = false;
@@ -3505,8 +3559,8 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
         b: { en: 'Drag the divider to change the width of the editor and the preview. Your place in the text is kept.',
              zh: '拖曳中間的分隔線可以調整編輯器和預覽的寬度，閱讀位置會保持不動。' } },
       { edit: true, target: function () { return $.previewEl; }, t: { en: 'Live preview', zh: '即時預覽' },
-        b: { en: 'Scrolls together with the editor, lined up heading by heading, so images and tables don\'t throw it off.',
-             zh: '跟著編輯器一起捲動，以標題為基準對齊，就算有圖片或表格也不會跑掉。' } },
+        b: { en: 'Scrolls together with the editor, lined up heading by heading, so images and tables don\'t throw it off. Checkboxes written as <code>{icon square-o}</code> / <code>{icon check-square-o}</code> can be ticked right here with a click.',
+             zh: '跟著編輯器一起捲動，以標題為基準對齊，就算有圖片或表格也不會跑掉。用 <code>{icon square-o}</code> / <code>{icon check-square-o}</code> 寫的核取方塊，可以直接在這裡點一下勾選或取消。' } },
       { edit: true, target: function () { return $.previewEl; }, t: { en: 'Matching highlight', zh: '對應標示' },
         b: { en: 'Try it: select a few words on either side. The matching text lights up on the other side and scrolls into view if needed. Formatting symbols are ignored, so selecting rendered bold text finds its **source**, and a selection that stops halfway through a word still works.',
              zh: '試試看：在任一邊選取幾個字，另一邊的對應文字會亮起來，必要時自動捲過去。比對時會忽略格式符號，所以在預覽選粗體字也能找到原始碼的 **…**，選到一半的字也沒關係。' } },
