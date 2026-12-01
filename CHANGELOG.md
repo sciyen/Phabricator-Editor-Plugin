@@ -2,6 +2,14 @@
 
 > When cutting a new release, add a `## v<version>` section here (matching `PLUGIN_VERSION` in `plugin.js` exactly). The release workflow automatically pulls the matching section into the GitHub Release notes.
 
+## v2.4.0
+- **Minimap redesign**: only the main headings are shown at first (long buttons); hovering one immediately unfolds every heading up to the next main heading as shorter buttons, in document order. In page mode each comment is a main button that unfolds into the headings inside it. Tooltips show plain heading text with remarkup syntax stripped. Replaces the hierarchy panel.
+- Fix: headings appeared twice in the Edit-mode minimap, and scroll sync fell back to a whole-document ratio, when the preview renders `= x =` one heading level deeper than the source.
+- Fix: editor/preview scroll sync is now anchored on matching headings, so images, tables and code blocks no longer push the panes out of alignment.
+- Fix: Edit-mode minimap jumps land on the right heading, including formatted (`**bold**`, `[[link|text]]`) or repeated titles; `=` lines inside code blocks are ignored.
+- Fix: dragging the divider, toggling Half/Full or resizing the window keeps the editor position and realigns the preview.
+- Fix: the syntax-highlight backdrop stays aligned with the text after the editor is resized.
+
 ## v2.3.1
 - **Auto-Join**: Save on a Task/Event edit form now automatically adds you to Subscribers/Invitees if you're not already on it. No-op if you're already on it, and never blocks Save if detection fails.
 - **Locate**: selecting text in the preview highlights and scrolls to the matching source in the editor (toggle with "⇄ Locate"), with LaTeX-aware matching.

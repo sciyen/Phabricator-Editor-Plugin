@@ -12,7 +12,14 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - **!! Important !!** For `New Comment`, you must type some text in the editor to show the preview panel before using full-screen editing mode.
 
 ## Version
-- Current version: `v2.3.1`
+- Current version: `v2.4.0`
+
+## v2.4.0 Changes
+- **Minimap redesign**: only the main headings are shown at first; hovering one immediately unfolds the headings under it as shorter buttons in document order. Tooltips show plain heading text (no remarkup syntax). This replaces the hierarchy panel.
+- Fixed headings appearing twice in the Edit-mode minimap, and scroll sync drifting, when the preview renders `= x =` one heading level deeper than the source.
+- Editor/preview scroll sync is anchored on matching headings, so images, tables and code blocks no longer push the two panes out of alignment.
+- Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
+- Dragging the divider, toggling Half/Full or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
 
 ## v2.3.1 Changes
 - **Auto-Join**: Save on a Task/Event edit form now automatically adds you to Subscribers/Invitees if you're not already on it.
@@ -109,7 +116,7 @@ Use `install-phab-editor.bat` for automatic installation on Windows. It is **not
     - Firefox
     - All
 4. Wait until installation completes, then re-open browser if needed.
-5. Open Phabricator and click the installed bookmark `✏Phab Editor v2.3.1`.
+5. Open Phabricator and click the installed bookmark `✏Phab Editor v2.4.0`.
 
 Notes:
 - The installer may close and re-open your browser to update bookmarks safely.
@@ -150,8 +157,8 @@ A push of a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflow
 2. Add a matching `## v<version>` entry to [`CHANGELOG.md`](CHANGELOG.md) (same version string as `PLUGIN_VERSION`).
 3. Tag it and push the tag, e.g.:
     ```bash
-    git tag v2.3.1
-    git push origin v2.3.1
+    git tag v2.4.0
+    git push origin v2.4.0
     ```
 4. Wait for the workflow to finish, then open the **draft** release on the [Releases page](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases), double-check the auto-filled notes, and publish it.
 

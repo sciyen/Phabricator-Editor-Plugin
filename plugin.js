@@ -1,6 +1,6 @@
 javascript: (function () {
   'use strict';
-  var PLUGIN_VERSION = 'v2.3.1';
+  var PLUGIN_VERSION = 'v2.4.0';
   if (document.getElementById('_PHE_TB')) { alert('Already active!'); return; }
 
   var $ = {
@@ -154,8 +154,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
   transition:transform .18s ease,background-color .15s;
 }
 .phe-mm-item:hover{transform:scaleX(1.5) scaleY(1.6);background:${MMHOV};background-clip:content-box;}
-/* Two lengths only: top-level (main heading / comment) and sub-heading, right-aligned */
-.phe-mm-item.root{width:28px;}
+/* Two lengths only: main heading / comment = 1.5x sub-heading, right-aligned */
+.phe-mm-item.root{width:21px;}
 .phe-mm-item.sub{width:14px;}
 .phe-mm-item.active,
 .phe-mm-node:not(.open)>.phe-mm-item.has-active{background:${MMACT};background-clip:content-box;}
