@@ -304,7 +304,12 @@ a.phabricator-remarkup-embed-image img{background:white;}
   });
 
   /* ════════════════════════════════════════════════════════════
-     SCROLL SYNC — simple ratio (indirect preview reference)
+     SCROLL SYNC — piecewise-linear between matching headings
+     A single whole-document ratio drifts wherever the source and the
+     rendered output have different heights (images, tables, code blocks).
+     Instead, every `=` heading that exists on both sides is an anchor, and
+     scroll positions are interpolated between neighbouring anchors.  With no
+     matched headings this degrades to the old whole-document ratio.
      ════════════════════════════════════════════════════════════ */
   function ScrollSyncer(ta) {
     var self = this;
@@ -314,23 +319,105 @@ a.phabricator-remarkup-embed-image img{background:white;}
     var _lockedBySelection = false;
     var _selLockCleanup = null;
     function pv() { return $.previewEl; }
-    ta.addEventListener('scroll', function () {
-      var p = pv(); if (!p || previewDriving || _lockedBySelection) return;
+
+    /* Hidden copy of the textarea text, laid out exactly like the backdrop,
+       used to measure where a source line sits in textarea scroll space. */
+    var mirror = document.createElement('div');
+    mirror.className = 'phe-bd';
+    mirror.setAttribute('aria-hidden', 'true');
+    mirror.style.visibility = 'hidden';
+    ta.parentElement.insertBefore(mirror, ta);
+
+    var cache = null; /* { sig, pvEl, ta: [], pv: [], lineY: {li: y} } */
+    function signature(p) {
+      return ta.value.length + '|' + ta.scrollHeight + '|' + ta.clientHeight + '|' + ta.clientWidth + '|' +
+        p.scrollHeight + '|' + p.clientHeight + '|' + p.clientWidth;
+    }
+    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function measureLines(lis) {
+      var want = Object.create(null);
+      lis.forEach(function (li) { want[li] = true; });
+      syncBackdropStyles(ta, mirror, $.assistBar);
+      mirror.innerHTML = ta.value.split('\n').map(function (line, li) {
+        return want[li] ? '<span data-li="' + li + '">' + esc(line) + '</span>' : esc(line);
+      }).join('\n') + '\n';
+      var out = Object.create(null);
+      Array.prototype.forEach.call(mirror.querySelectorAll('span[data-li]'), function (sp) {
+        out[sp.getAttribute('data-li')] = sp.offsetTop;
+      });
+      mirror.innerHTML = '';
+      return out;
+    }
+    function anchors() {
+      var p = pv(); if (!p) return null;
+      var sig = signature(p);
+      if (cache && cache.sig === sig && cache.pvEl === p) return cache;
+      var taMax = Math.max(0, ta.scrollHeight - ta.clientHeight);
+      var pvMax = Math.max(0, p.scrollHeight - p.clientHeight);
+      var entries = matchHeadings().filter(function (en) { return en.li >= 0; });
+      var lineY = measureLines(entries.map(function (en) { return en.li; }));
+      var A = [0], B = [0];
+      entries.forEach(function (en) {
+        if (!en.h) return;
+        var y = lineY[en.li], q = pvContentTop(en.h);
+        if (y == null || q == null) return;
+        /* keep anchors strictly increasing on both sides and inside the range */
+        if (y <= A[A.length - 1] || q <= B[B.length - 1] || y >= taMax || q >= pvMax) return;
+        A.push(y); B.push(q);
+      });
+      A.push(taMax); B.push(pvMax);
+      cache = { sig: sig, pvEl: p, ta: A, pv: B, lineY: lineY };
+      return cache;
+    }
+    function interp(v, from, to) {
+      for (var i = 0; i < from.length - 1; i++) {
+        if (v <= from[i + 1]) {
+          var span = from[i + 1] - from[i];
+          var t = span > 0 ? (v - from[i]) / span : 0;
+          return to[i] + Math.max(0, Math.min(1, t)) * (to[i + 1] - to[i]);
+        }
+      }
+      return to[to.length - 1];
+    }
+    function holdEditor() {
       editorDriving = true; clearTimeout(edLock);
       edLock = setTimeout(function () { editorDriving = false; }, LOCK_MS);
-      var r = ta.scrollTop / Math.max(1, ta.scrollHeight - ta.clientHeight);
-      p.scrollTop = r * (p.scrollHeight - p.clientHeight);
-    });
+    }
+    function previewTopForEditor() {
+      var a = anchors(); return a ? interp(ta.scrollTop, a.ta, a.pv) : null;
+    }
+
+    function onEditorScroll() {
+      var p = pv(); if (!p || previewDriving || _lockedBySelection) return;
+      holdEditor();
+      var t = previewTopForEditor();
+      if (t != null) p.scrollTop = t;
+    }
+    ta.addEventListener('scroll', onEditorScroll);
     /* Use capture-phase listener on document so it works regardless of which
        DOM node is the current preview (survives Phabricator DOM replacement). */
     function onPreviewScroll(e) {
       var p = pv(); if (!p || e.target !== p || editorDriving) return;
       previewDriving = true; clearTimeout(pvLock);
       pvLock = setTimeout(function () { previewDriving = false; }, LOCK_MS);
-      var r = p.scrollTop / Math.max(1, p.scrollHeight - p.clientHeight);
-      ta.scrollTop = r * (ta.scrollHeight - ta.clientHeight);
+      var a = anchors(); if (!a) return;
+      ta.scrollTop = interp(p.scrollTop, a.pv, a.ta);
     }
     document.addEventListener('scroll', onPreviewScroll, true);
+    /* Align the preview to the editor's current position (e.g. after the
+       preview re-renders or the panes are resized). */
+    self.syncFromEditor = function () {
+      var p = pv(); if (!p) return;
+      holdEditor();
+      var t = previewTopForEditor();
+      if (t != null) p.scrollTop = t;
+    };
+    /* Preview scroll position that corresponds to source line `li`, or null
+       when that line is not a measured heading line. */
+    self.previewTopForLine = function (li) {
+      var a = anchors(); if (!a || a.lineY[li] == null) return null;
+      return interp(Math.min(a.lineY[li], a.ta[a.ta.length - 1]), a.ta, a.pv);
+    };
     /* Lock editor→preview sync; resume automatically on next user wheel/touch scroll */
     self.lockEditorSync = function () {
       _lockedBySelection = true;
@@ -343,11 +430,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
         window.removeEventListener('touchmove', unlock, true);
       };
     };
-    self.invalidate = function () { };
+    self.invalidate = function () { cache = null; };
     self.destroy = function () {
       clearTimeout(edLock); clearTimeout(pvLock);
       if (_selLockCleanup) { _selLockCleanup(); _selLockCleanup = null; }
+      ta.removeEventListener('scroll', onEditorScroll);
       document.removeEventListener('scroll', onPreviewScroll, true);
+      if (mirror.parentElement) mirror.parentElement.removeChild(mirror);
+      cache = null;
     };
   }
 
@@ -753,6 +843,11 @@ a.phabricator-remarkup-embed-image img{background:white;}
     /* The preview may have been re-rendered since the minimap was built. */
     if (h && !pv.contains(h)) h = pv.querySelectorAll(PV_H_SEL)[idx] || null;
     if (h) return pvContentTop(h);
+    /* Not rendered yet: place it between the surrounding matched headings. */
+    if (en.li >= 0 && $.syncer) {
+      var t = $.syncer.previewTopForLine(en.li);
+      if (t != null) return t;
+    }
     if (en.li >= 0 && $.activeTA) {
       var lines = Math.max(1, $.activeTA.value.split('\n').length - 1);
       return (en.li / lines) * Math.max(0, pv.scrollHeight - pv.clientHeight);
@@ -829,6 +924,11 @@ a.phabricator-remarkup-embed-image img{background:white;}
   }
 
   function schedRebuild(d) { clearTimeout(_mmRebuildTimer); _mmRebuildTimer = setTimeout(rebuildMinimap, d || 400); }
+  /* Preview content changed: heading positions used for scroll sync are stale. */
+  function onPreviewMutated() {
+    if ($.syncer) $.syncer.invalidate();
+    schedRebuild(250);
+  }
 
   function startMinimap() {
     /* Position first, then show; rAF ensures layout is applied */
@@ -841,7 +941,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
       MM._up.onclick = function () { $.previewEl.scrollTo({ top: 0, behavior: 'smooth' }); };
       MM._dn.onclick = function () { $.previewEl.scrollTo({ top: $.previewEl.scrollHeight, behavior: 'smooth' }); };
       $.previewEl.addEventListener('scroll', updateMinimapActive);
-      _mmMO = new MutationObserver(function () { schedRebuild(250); });
+      _mmMO = new MutationObserver(onPreviewMutated);
       _mmMO.observe($.previewEl, { childList: true, subtree: true });
     } else {
       MM._up.onclick = function () { window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -1339,7 +1439,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
         if ($.previewEl) $.previewEl.removeAttribute('style');
         $.previewEl = nextPv;
         if (_mmMO) { _mmMO.disconnect(); }
-        _mmMO = new MutationObserver(function () { schedRebuild(250); });
+        _mmMO = new MutationObserver(onPreviewMutated);
         _mmMO.observe($.previewEl, { childList: true, subtree: true });
         schedRebuild(300);
       }
@@ -1347,6 +1447,14 @@ a.phabricator-remarkup-embed-image img{background:white;}
       if (!$.previewEl) return;
 
       applyRight($.previewEl);
+
+      /* Normal case: heading-anchored mapping, same as live scrolling. */
+      if (ta.scrollHeight - ta.clientHeight > 1 && $.syncer) {
+        $.syncer.invalidate();
+        $.syncer.syncFromEditor();
+        focusNoScroll(ta);
+        return;
+      }
 
       var taRange = Math.max(1, ta.scrollHeight - ta.clientHeight);
       var ratio = ta.scrollTop / taRange;
@@ -1408,7 +1516,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
           applyRight($.previewEl);
           $.previewEl.addEventListener('scroll', updateMinimapActive);
           if (_mmMO) _mmMO.disconnect();
-          _mmMO = new MutationObserver(function () { schedRebuild(250); });
+          _mmMO = new MutationObserver(onPreviewMutated);
           _mmMO.observe($.previewEl, { childList: true, subtree: true });
         }
         schedRebuild(350);
