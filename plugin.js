@@ -39,6 +39,10 @@ javascript: (function () {
   font:12px/1 inherit;white-space:nowrap;transition:background .12s;flex-shrink:0;}
 .ph-btn:hover{background:rgba(255,255,255,.16);}
 .ph-btn.on{background:#2980b9;border-color:#2980b9;}
+.phe-seg{display:inline-flex;flex-shrink:0;}
+.phe-seg .ph-btn{border-radius:0;margin-left:-1px;}
+.phe-seg .ph-btn:first-child{border-radius:5px 0 0 5px;margin-left:0;}
+.phe-seg .ph-btn:last-child{border-radius:0 5px 5px 0;}
 .ph-btn.save{background:#27ae60;border-color:#27ae60;}
 .ph-btn.save:hover{background:#2ecc71;border-color:#2ecc71;}
 .ph-btn.save[disabled]{background:#555;border-color:#555;color:#999;cursor:not-allowed;opacity:.6;}
@@ -380,13 +384,33 @@ a.phabricator-remarkup-embed-image img{background:white;}
   }
 
   /* ────────────────── LAYOUT ────────────────── */
-  var _half = false;
-  function paneTop() { return _half ? Math.round(window.innerHeight * .5) : 44; }
+  /* View mode, as in HackMD: 'edit' (editor only), 'both' (split) or 'view'
+     (preview only).  The hidden pane is moved off-screen rather than removed,
+     so it keeps its layout and scroll sync, the minimap and Locate keep
+     working, and switching back lands on the same place. */
+  var VIEW_MODES = ['edit', 'both', 'view'];
+  var _viewMode = (function () {
+    try { var m = localStorage.getItem('phe.viewMode'); if (VIEW_MODES.indexOf(m) >= 0) return m; } catch (e) { }
+    return 'both';
+  })();
+  function paneTop() { return 44; }
+  /* left / width (in %) and visibility of each pane for the current mode */
+  function editorBox() {
+    if (_viewMode === 'edit') return { left: 0, width: 100, hidden: false };
+    if (_viewMode === 'view') return { left: -$.lpct, width: $.lpct, hidden: true };
+    return { left: 0, width: $.lpct, hidden: false };
+  }
+  function previewBox() {
+    if (_viewMode === 'edit') return { left: 100, width: 100 - $.lpct, hidden: true };
+    if (_viewMode === 'view') return { left: 0, width: 100, hidden: false };
+    return { left: $.lpct, width: 100 - $.lpct, hidden: false };
+  }
   function applyLeft(container) {
-    var pt = paneTop();
+    var pt = paneTop(), eb = editorBox();
     container.setAttribute('style',
-      'position:fixed!important;top:' + pt + 'px!important;bottom:0!important;left:0!important;' +
-      'width:' + $.lpct + '%!important;z-index:9990!important;background:' + BG + '!important;' +
+      'position:fixed!important;top:' + pt + 'px!important;bottom:0!important;left:' + eb.left + '%!important;' +
+      'width:' + eb.width + '%!important;z-index:9990!important;background:' + BG + '!important;' +
+      (eb.hidden ? 'visibility:hidden!important;' : '') +
       'display:flex!important;flex-direction:column!important;overflow:hidden!important;box-sizing:border-box!important;');
     var bar = container.querySelector('.remarkup-assist-bar');
     if (bar) bar.style.cssText = 'flex-shrink:0!important;position:relative!important;z-index:100!important;background:' + BG + '!important;pointer-events:auto!important;';
@@ -403,25 +427,44 @@ a.phabricator-remarkup-embed-image img{background:white;}
     });
     positionUpdateBtn();
   }
+  /* The manual "↻ Update" button: only when auto preview is off and the
+     preview is on screen; bottom-left of the preview pane. */
   function positionUpdateBtn() {
     var btn = document.getElementById('_PHE_PVUPD');
     if (!btn) return;
-    var leftPx = window.innerWidth * $.lpct / 100;
-    btn.style.left = Math.max(16, leftPx - 130) + 'px';
+    btn.style.display = ($.autoPreview || _viewMode === 'edit') ? 'none' : 'block';
+    var leftPx = window.innerWidth * previewBox().left / 100;
+    btn.style.left = (_viewMode === 'view' ? 16 : Math.max(16, leftPx - 130)) + 'px';
   }
   function applyRight(preview) {
-    var pt = paneTop();
+    var pt = paneTop(), pb = previewBox();
     preview.setAttribute('style',
       'position:fixed!important;top:' + pt + 'px!important;bottom:0!important;' +
-      'left:' + $.lpct + '%!important;width:' + (100 - $.lpct) + '%!important;z-index:9990!important;' +
+      'left:' + pb.left + '%!important;width:' + pb.width + '%!important;z-index:9990!important;' +
+      (pb.hidden ? 'visibility:hidden!important;' : '') +
       'background:' + BG2 + '!important;overflow-y:auto!important;' +
       'padding:18px 24px!important;box-sizing:border-box!important;color:' + TEXT + '!important;');
+    positionUpdateBtn();
   }
   function applyDivider() {
     var pt = paneTop();
     DIV.setAttribute('style',
       'position:fixed;top:' + pt + 'px;bottom:0;left:' + $.lpct + '%;transform:translateX(-50%);' +
-      'width:7px;z-index:999998;background:' + DVBG + ';display:block;');
+      'width:7px;z-index:999998;background:' + DVBG + ';display:' + (_viewMode === 'both' ? 'block' : 'none') + ';');
+  }
+  /* Switch Edit / Both / View, keeping the reading position. */
+  function setViewMode(m) {
+    if (VIEW_MODES.indexOf(m) < 0) return;
+    /* In View mode the user scrolls the preview and the hidden editor
+       follows, so the editor's position is the one to keep either way. */
+    var frac = editorScrollFraction();
+    _viewMode = m;
+    try { localStorage.setItem('phe.viewMode', m); } catch (e) { }
+    Array.prototype.forEach.call(document.querySelectorAll('#_PHE_VIEW button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-m') === m);
+    });
+    relayoutPanes(frac);
+    if ($.active && m !== 'view' && $.activeTA) focusNoScroll($.activeTA);
   }
   /* Changing a pane's width rewraps its text, so a fixed scrollTop lands on a
      different line afterwards.  Remember where the editor was (as a fraction
@@ -1713,7 +1756,10 @@ a.phabricator-remarkup-embed-image img{background:white;}
     '<div class="sep"></div>' +
     '<button id="_PHE_EDIT" class="ph-btn">Edit Mode</button>' +
     '<button id="_PHE_SYNTAX" class="ph-btn">Syntax Highlight</button>' +
-    '<button id="_PHE_HALF" class="ph-btn">⇔ Half</button>' +
+    '<span id="_PHE_VIEW" class="phe-seg" title="View mode (Ctrl+Alt+E / B / V)">' +
+    '<button class="ph-btn" data-m="edit" title="Editor only (Ctrl+Alt+E)">✎ Edit</button>' +
+    '<button class="ph-btn" data-m="both" title="Editor and preview side by side (Ctrl+Alt+B)">⇔ Both</button>' +
+    '<button class="ph-btn" data-m="view" title="Preview only (Ctrl+Alt+V)">👁 View</button></span>' +
     '<button id="_PHE_FINDBTN" class="ph-btn">🔍 Find</button>' +
     '<button id="_PHE_PVSEL" class="ph-btn on">⇄ Locate</button>' +
     '<label class="phe-sw" title="Auto Preview"><input type="checkbox" id="_PHE_AUTOPREVIEW_CB" checked><span class="phe-sw-track"></span><span class="phe-sw-lbl">Auto Update</span></label>' +
@@ -1751,7 +1797,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
   document.getElementById('_PHE_AUTOPREVIEW_CB').addEventListener('change', function () {
     $.autoPreview = this.checked;
     var updBtn = document.getElementById('_PHE_PVUPD');
-    if (updBtn) updBtn.style.display = $.autoPreview ? 'none' : 'block';
+    if (updBtn) positionUpdateBtn();
     if ($.autoPreview && $.active) { _pvLastText = ''; schedulePreviewRefresh(); }
   });
 
@@ -1780,10 +1826,21 @@ a.phabricator-remarkup-embed-image img{background:white;}
     _dragFrac = null;
   });
 
-  document.getElementById('_PHE_HALF').addEventListener('click', function () {
-    _half = !_half; this.textContent = _half ? '⇔ Full' : '⇔ Half';
-    relayoutPanes();
+  document.getElementById('_PHE_VIEW').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-m]');
+    if (b) setViewMode(b.getAttribute('data-m'));
   });
+  Array.prototype.forEach.call(document.querySelectorAll('#_PHE_VIEW button'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-m') === _viewMode);
+  });
+  /* HackMD shortcuts: Ctrl+Alt+E / B / V */
+  window.addEventListener('keydown', function (e) {
+    if (!$.active || !e.ctrlKey || !e.altKey || e.shiftKey || e.metaKey) return;
+    var m = { KeyE: 'edit', KeyB: 'both', KeyV: 'view' }[e.code];
+    if (!m) return;
+    e.preventDefault(); e.stopPropagation();
+    setViewMode(m);
+  }, true);
 
   /* Measure the actual 'normal' line-height for a textarea's font.
      Chrome returns 'normal' for textarea lineHeight; Firefox returns a px value.

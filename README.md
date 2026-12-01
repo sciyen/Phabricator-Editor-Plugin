@@ -19,7 +19,8 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Fixed headings appearing twice in the Edit-mode minimap, and scroll sync drifting, when the preview renders `= x =` one heading level deeper than the source.
 - Editor/preview scroll sync is anchored on matching headings, so images, tables and code blocks no longer push the two panes out of alignment.
 - Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
-- Dragging the divider, toggling Half/Full or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
+- Dragging the divider, switching view mode or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
+- **Edit / Both / View modes** (like HackMD) replace the Half/Full toggle: editor only, side by side, or preview only, with `Ctrl-Alt-E` / `B` / `V` shortcuts. The reading position is kept when switching and the last mode is remembered.
 - **Undo / Redo for every edit**: `Ctrl-Z` undoes and `Ctrl-Y` / `Ctrl-Shift-Z` redo any change to the text — typing, hotkeys, auto-pairing, Tab/Enter handling, the `!!` button, Find & Replace, the table editor, table paste, Phabricator's toolbar buttons and AutoMerge. Continuous typing is undone as one step instead of one character at a time.
 
 ## v2.3.1 Changes
@@ -42,14 +43,14 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 ## Features
 
 ### Toolbar
-- A fixed top toolbar with Logo, Edit Mode, Half/Full toggle, Find, Save, and Cancel buttons.
+- A fixed top toolbar with Logo, Edit Mode, the Edit / Both / View switch, Find, Save, and Cancel buttons.
 - Click the logo to navigate to the Phabricator homepage.
 - **Save button** is automatically disabled when no changes have been made; enabled once content is modified.
 - The page **does not auto-enter edit mode** on load; you must click Edit Mode manually.
 - Pressing Back from comment edit mode restores the preview page and scroll position.
 
 ### Editor
-- Full-screen / half-screen mode toggle
+- **View modes** (like HackMD) — `✎ Edit` shows only the editor, `⇔ Both` shows editor and preview side by side, `👁 View` shows only the preview. Switch with the toolbar or `Ctrl-Alt-E` / `Ctrl-Alt-B` / `Ctrl-Alt-V`; the reading position is kept and the last mode is remembered. The hidden pane keeps following along, so the minimap still navigates in Edit and View.
 - **Adjustable split pane** — drag the divider between editor and preview to resize (15%–85%)
 - **Scroll sync** — editor and preview scroll positions are synchronized
 - **Locate** — selecting text in the rendered preview highlights and scrolls to the matching source text in the editor (toggle with the "⇄ Locate" button); supports LaTeX blocks
