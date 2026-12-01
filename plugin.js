@@ -309,6 +309,30 @@ a.phabricator-remarkup-embed-image img{background:white;}
   font:600 12.5px/1 var(--phe-font);background:var(--phe-accent);color:#fff;box-shadow:var(--phe-shadow);transition:background .12s;}
 #_PHE_PVUPD:hover{background:var(--phe-accent-hover);}
 #_PHE_PVUPD:focus-visible,#_PHE_TBLBTN:focus-visible,#_PHE_HLBTN:focus-visible{outline:none;box-shadow:var(--phe-ring);}
+/* ── Guided tour ── */
+#_PHE_TOUR{position:fixed;inset:0;z-index:10000000;}
+#_PHE_TOUR .phe-tour-hole{position:fixed;border-radius:var(--phe-radius-lg);pointer-events:none;
+  box-shadow:0 0 0 2px var(--phe-accent),0 0 0 9999px rgba(10,14,22,.62);
+  transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease;}
+#_PHE_TOUR .phe-tour-hole.none{box-shadow:0 0 0 9999px rgba(10,14,22,.62);}
+#_PHE_TOUR .phe-tour-card{position:fixed;width:340px;max-width:calc(100vw - 16px);padding:14px 16px 12px;
+  background:var(--phe-surface);color:var(--phe-text);border:1px solid var(--phe-border);
+  border-radius:var(--phe-radius-lg);box-shadow:var(--phe-shadow);box-sizing:border-box;
+  font:13px/1.55 var(--phe-font);transition:left .25s ease,top .25s ease;}
+#_PHE_TOUR .phe-tour-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+#_PHE_TOUR .phe-tour-count{font-size:11px;font-weight:600;color:var(--phe-muted);font-variant-numeric:tabular-nums;}
+#_PHE_TOUR .phe-tour-title{font-size:15px;font-weight:650;margin-bottom:4px;}
+#_PHE_TOUR .phe-tour-body{color:var(--phe-text);opacity:.92;}
+#_PHE_TOUR kbd{display:inline-block;min-width:16px;padding:1px 5px;margin:0 1px;border:1px solid var(--phe-border);
+  border-bottom-width:2px;border-radius:4px;background:var(--phe-surface-2);color:var(--phe-text);
+  font:600 11px/1.4 var(--phe-mono);text-align:center;}
+#_PHE_TOUR .phe-tour-dots{display:flex;gap:4px;margin:12px 0 10px;flex-wrap:wrap;}
+#_PHE_TOUR .phe-tour-dots i{width:6px;height:6px;border-radius:50%;background:var(--phe-border);}
+#_PHE_TOUR .phe-tour-dots i.on{background:var(--phe-accent);width:16px;border-radius:3px;}
+#_PHE_TOUR .phe-tour-actions{display:flex;align-items:center;gap:6px;}
+#_PHE_TOUR .phe-tour-actions .sp{flex:1;}
+#_PHE_TOUR .phe-tour-skip{background:none;border:none;padding:4px 2px;color:var(--phe-muted);cursor:pointer;font:12px var(--phe-font);}
+#_PHE_TOUR .phe-tour-skip:hover{color:var(--phe-text);text-decoration:underline;}
 `;
     document.head.appendChild(s);
   })();
@@ -1872,6 +1896,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     '<div class="sep"></div>' +
     '<span class="phe-badge ok" title="Save runs a three-way merge against the latest server version">✓ AutoMerge</span>' +
     '<div class="sp"></div>' +
+    '<button id="_PHE_TOUR_BTN" class="ph-btn"></button>' +
     '<button id="_PHE_CLONE" class="ph-btn" style="display:none">Clone</button>' +
     '<div class="sep"></div>' +
     '<button id="_PHE_CANCEL" class="ph-btn cancel">✕ Cancel</button>' +
@@ -2804,6 +2829,218 @@ a.phabricator-remarkup-embed-image img{background:white;}
     card.appendChild(document.createTextNode(msg));
     el.appendChild(card); document.body.appendChild(el); return el;
   }
+
+  /* ════════════════════════════════════════════════════════════
+     GUIDED TOUR — step-by-step walkthrough, English / 中文
+     A spotlight follows one control at a time while a card explains it.
+     Steps that need the editor enter Edit Mode themselves, and the tour
+     leaves it again when it ends if it was the one that entered it.
+     ════════════════════════════════════════════════════════════ */
+  (function () {
+    var LANGS = ['en', 'zh'];
+    var lang = (function () {
+      try { var l = localStorage.getItem('phe.lang'); if (LANGS.indexOf(l) >= 0) return l; } catch (e) { }
+      return /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+    })();
+    var UI = {
+      en: { btn: '？ Guide', btnTip: 'Step-by-step guide to the editor', next: 'Next', back: 'Back', skip: 'Skip', done: 'Done', of: ' / ' },
+      zh: { btn: '？ 教學', btnTip: '一步一步認識這個編輯器', next: '下一步', back: '上一步', skip: '略過', done: '完成', of: ' / ' }
+    };
+    function K(s) { return '<kbd>' + s + '</kbd>'; }
+    /* target: element (or function returning one) to spotlight; null = centred card.
+       edit: the step needs Edit Mode (skipped where the page has no editor). */
+    var STEPS = [
+      { target: null, t: { en: 'Welcome to Phab Editor', zh: '歡迎使用 Phab Editor' },
+        b: { en: 'A quick tour of everything the editor adds to Phabricator. Use ' + K('→') + ' / ' + K('←') + ' to move, ' + K('Esc') + ' to leave. You can switch language here at any time.',
+             zh: '帶你快速認識這個編輯器為 Phabricator 加上的功能。用 ' + K('→') + ' / ' + K('←') + ' 切換步驟，' + K('Esc') + ' 離開。右上角可以隨時切換語言。' } },
+      { target: '#_PHE_EDIT', t: { en: 'Edit Mode', zh: '編輯模式' },
+        b: { en: 'Opens a full-screen editor with a live preview. Click it again (← Back) to return to the page.',
+             zh: '開啟全螢幕編輯器，旁邊有即時預覽。再按一次（← Back）就回到原本的頁面。' } },
+      { target: '#_PHE_VIEW', t: { en: 'Edit / Both / View', zh: '編輯 / 雙欄 / 預覽' },
+        b: { en: 'Show only the editor, both side by side, or only the preview. Shortcuts: ' + K('Ctrl') + K('Alt') + K('E') + ' / ' + K('B') + ' / ' + K('V') + '. Your place is kept when switching.',
+             zh: '只看編輯器、左右對照，或只看預覽。快捷鍵 ' + K('Ctrl') + K('Alt') + K('E') + ' / ' + K('B') + ' / ' + K('V') + '。切換時會停在同一個位置。' } },
+      { target: '#_PHE_SYNTAX', t: { en: 'Syntax highlight', zh: '語法高亮' },
+        b: { en: 'Colours headings, bold, lists, links and other Remarkup syntax inside the editor. Click to turn it on or off.',
+             zh: '在編輯器裡把標題、粗體、清單、連結等 Remarkup 語法標上顏色。點一下可開關。' } },
+      { target: '#_PHE_FINDBTN', t: { en: 'Find & Replace', zh: '尋找與取代' },
+        b: { en: 'Search the text (match case, whole word) and replace one or all matches. ' + K('Enter') + ' in the search box finds the next one.',
+             zh: '搜尋內文（可區分大小寫、全字比對），並取代一個或全部。在搜尋框按 ' + K('Enter') + ' 找下一個。' } },
+      { target: '#_PHE_PVSEL', t: { en: 'Locate', zh: 'Locate 對應定位' },
+        b: { en: 'Select text in the preview and the editor jumps to and highlights the matching source — LaTeX included.',
+             zh: '在預覽裡選取文字，編輯器會跳到對應的原始碼並標示出來，LaTeX 也可以。' } },
+      { target: function () { return document.querySelector('#_PHE_TB .phe-sw'); }, t: { en: 'Auto Update', zh: '自動更新預覽' },
+        b: { en: 'Re-renders the preview as you type. Turn it off for very long documents and use the ↻ Update button instead.',
+             zh: '打字時自動重新產生預覽。文件很長時可以關掉，改用 ↻ Update 按鈕手動更新。' } },
+      { target: function () { return document.querySelector('#_PHE_TB .phe-badge.ok'); }, t: { en: 'AutoMerge', zh: '自動合併' },
+        b: { en: 'If someone else saved while you were editing, Save merges both versions. Real conflicts open a screen where you pick yours, theirs or both.',
+             zh: '如果你編輯時別人也存檔了，按 Save 會自動合併兩邊的修改。真的衝突時會出現一個畫面，讓你選自己的、對方的或兩者都要。' } },
+      { target: '#_PHE_SAVE', t: { en: 'Save', zh: '儲存' },
+        b: { en: 'Enabled once you have changed something. While typing in the editor, ' + K('Ctrl') + K('S') + ' saves too. ✕ Cancel discards your changes.',
+             zh: '有修改後才能按。在編輯器裡打字時也可以按 ' + K('Ctrl') + K('S') + ' 儲存。✕ Cancel 會放棄所有修改。' } },
+      { edit: true, target: function () { return $.remarkEl; }, t: { en: 'The editor', zh: '編輯區' },
+        b: { en: K('Ctrl') + K('B') + ' bold, ' + K('Ctrl') + K('I') + ' italic, ' + K('Tab') + ' / ' + K('Shift') + K('Tab') + ' indent, ' + K('Enter') + ' continues lists, and brackets / quotes close themselves.',
+             zh: K('Ctrl') + K('B') + ' 粗體、' + K('Ctrl') + K('I') + ' 斜體、' + K('Tab') + ' / ' + K('Shift') + K('Tab') + ' 縮排、' + K('Enter') + ' 自動延續清單，括號和引號會自動補上另一半。' } },
+      { edit: true, target: function () { return $.remarkEl; }, t: { en: 'Undo & redo', zh: '復原與重做' },
+        b: { en: K('Ctrl') + K('Z') + ' undoes any change — typing, shortcuts, toolbar buttons, table edits, replace. ' + K('Ctrl') + K('Y') + ' or ' + K('Ctrl') + K('Shift') + K('Z') + ' redoes.',
+             zh: K('Ctrl') + K('Z') + ' 可以復原任何修改：打字、快捷鍵、工具列按鈕、表格編輯、取代都可以。' + K('Ctrl') + K('Y') + ' 或 ' + K('Ctrl') + K('Shift') + K('Z') + ' 重做。' } },
+      { edit: true, target: function () { return $.remarkEl; }, t: { en: 'Selection helpers', zh: '選取文字的小工具' },
+        b: { en: 'Select text to get a !! button that toggles highlight. Select a whole Markdown table to get a Table Editor button. Pasting a table from Excel or a web page turns it into Remarkup.',
+             zh: '選取文字會出現 !! 按鈕，可加上或移除螢光標示。選取整個表格會出現 Table Editor 按鈕。從 Excel 或網頁貼上表格會自動轉成 Remarkup。' } },
+      { edit: true, target: '#_PHE_DIV', t: { en: 'Resize the panes', zh: '調整左右寬度' },
+        b: { en: 'Drag the divider to change the width of the editor and the preview. Your place in the text is kept.',
+             zh: '拖曳中間的分隔線可以調整編輯器和預覽的寬度，閱讀位置會保持不動。' } },
+      { edit: true, target: function () { return $.previewEl; }, t: { en: 'Live preview', zh: '即時預覽' },
+        b: { en: 'Scrolls together with the editor, lined up heading by heading, so images and tables don\'t throw it off.',
+             zh: '跟著編輯器一起捲動，以標題為基準對齊，就算有圖片或表格也不會跑掉。' } },
+      { target: '#_PHE_MM', t: { en: 'Minimap', zh: '小地圖' },
+        b: { en: 'One bar per main heading. Hover a bar to unfold its sub-headings, click to jump there, right-click to mark it in red.',
+             zh: '每條橫線是一個大標題。滑鼠移上去會展開小標題，點一下跳過去，按右鍵可以標成紅色做記號。' } },
+      { target: '#_PHE_TOUR_BTN', t: { en: 'That\'s it!', zh: '介紹完畢！' },
+        b: { en: 'Open this guide again any time from here.', zh: '之後隨時可以從這裡再打開這份教學。' } }
+    ];
+
+    var ov = null, hole = null, card = null, steps = [], idx = 0, enteredEdit = false;
+    var tourBtn = document.getElementById('_PHE_TOUR_BTN');
+    function label() { tourBtn.textContent = UI[lang].btn; tourBtn.title = UI[lang].btnTip; }
+    label();
+
+    function resolve(s) {
+      var el = typeof s.target === 'function' ? s.target() : (s.target ? document.querySelector(s.target) : null);
+      if (!el) return null;
+      var r = el.getBoundingClientRect();
+      var vis = r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' &&
+        r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+      return vis ? r : null;
+    }
+    function editorAvailable() { return $.active || document.getElementsByClassName('remarkup-assist-bar').length > 0; }
+    function ensureEdit(on) {
+      var b = document.getElementById('_PHE_EDIT');
+      if (on && !$.active && editorAvailable()) { b.click(); enteredEdit = true; }
+    }
+
+    function build() {
+      ov = document.createElement('div'); ov.id = '_PHE_TOUR';
+      hole = document.createElement('div'); hole.className = 'phe-tour-hole';
+      card = document.createElement('div'); card.className = 'phe-tour-card';
+      card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true');
+      ov.appendChild(hole); ov.appendChild(card);
+      document.body.appendChild(ov);
+      card.addEventListener('click', function (e) {
+        var a = e.target.closest('[data-act]'); if (!a) return;
+        var act = a.getAttribute('data-act');
+        if (act === 'next') go(idx + 1);
+        else if (act === 'back') go(idx - 1);
+        else if (act === 'skip' || act === 'done') close();
+        else if (act === 'lang') {
+          lang = a.getAttribute('data-lang');
+          try { localStorage.setItem('phe.lang', lang); } catch (err) { }
+          label(); render();
+        }
+      });
+      /* clicks on the dimmed page do nothing while the tour is open */
+      ov.addEventListener('mousedown', function (e) { if (!card.contains(e.target)) e.preventDefault(); });
+    }
+
+    function render() {
+      var s = steps[idx], L = UI[lang], last = idx === steps.length - 1;
+      card.innerHTML =
+        '<div class="phe-tour-top"><span class="phe-tour-count">' + (idx + 1) + L.of + steps.length + '</span>' +
+        '<span class="phe-seg phe-tour-lang">' +
+        '<button class="ph-btn sm' + (lang === 'en' ? ' on' : '') + '" data-act="lang" data-lang="en">EN</button>' +
+        '<button class="ph-btn sm' + (lang === 'zh' ? ' on' : '') + '" data-act="lang" data-lang="zh">中文</button></span></div>' +
+        '<div class="phe-tour-title">' + s.t[lang] + '</div>' +
+        '<div class="phe-tour-body">' + s.b[lang] + '</div>' +
+        '<div class="phe-tour-dots">' + steps.map(function (x, i) { return '<i' + (i === idx ? ' class="on"' : '') + '></i>'; }).join('') + '</div>' +
+        '<div class="phe-tour-actions">' +
+        (last ? '' : '<button class="phe-tour-skip" data-act="skip">' + L.skip + '</button>') +
+        '<span class="sp"></span>' +
+        (idx > 0 ? '<button class="ph-btn" data-act="back">' + L.back + '</button>' : '') +
+        '<button class="ph-btn primary" data-act="' + (last ? 'done' : 'next') + '">' + (last ? L.done : L.next) + '</button></div>';
+      place();
+      var primary = card.querySelector('.ph-btn.primary'); if (primary) primary.focus({ preventScroll: true });
+    }
+
+    /* Spotlight the target and put the card beside it, inside the viewport. */
+    function place() {
+      if (!ov) return;
+      var r = resolve(steps[idx]), pad = 6, vw = window.innerWidth, vh = window.innerHeight;
+      if (r) {
+        var x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad);
+        var w = Math.min(vw - 4, r.right + pad) - x, h = Math.min(vh - 4, r.bottom + pad) - y;
+        hole.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px;';
+        hole.classList.remove('none');
+      } else {
+        hole.style.cssText = 'left:50%;top:50%;width:0;height:0;';
+        hole.classList.add('none');
+      }
+      var cw = card.offsetWidth, ch = card.offsetHeight, m = 12, cx, cy;
+      if (!r) { cx = (vw - cw) / 2; cy = (vh - ch) / 2; }
+      else {
+        var big = r.width > vw * 0.4 || r.height > vh * 0.5;
+        if (big) {                          /* large area: card inside it, near the top */
+          cx = r.left + (r.width - cw) / 2; cy = Math.max(r.top + 40, 60);
+        } else if (r.bottom + m + ch <= vh - 8) {  /* below */
+          cx = r.left + r.width / 2 - cw / 2; cy = r.bottom + m + pad;
+        } else if (r.top - m - ch >= 8) {   /* above */
+          cx = r.left + r.width / 2 - cw / 2; cy = r.top - m - pad - ch;
+        } else {                            /* beside */
+          cy = r.top + r.height / 2 - ch / 2;
+          cx = r.left - m - pad - cw >= 8 ? r.left - m - pad - cw : r.right + m + pad;
+        }
+      }
+      card.style.left = Math.round(Math.max(8, Math.min(vw - cw - 8, cx))) + 'px';
+      card.style.top = Math.round(Math.max(8, Math.min(vh - ch - 8, cy))) + 'px';
+    }
+
+    function go(i) {
+      if (i < 0 || i >= steps.length) return;
+      idx = i;
+      if (steps[idx].edit) ensureEdit(true);
+      render();
+      /* layout may still be settling after entering Edit Mode */
+      requestAnimationFrame(function () { requestAnimationFrame(place); });
+      setTimeout(place, 250);
+    }
+
+    function onKey(e) {
+      if (!ov) return;
+      var k = e.key;
+      if (k === 'Escape') close();
+      else if (k === 'ArrowRight' || (k === 'Enter' && !e.target.closest('[data-act="back"],[data-act="lang"],[data-act="skip"]'))) {
+        if (idx === steps.length - 1) close(); else go(idx + 1);
+      }
+      else if (k === 'ArrowLeft') go(idx - 1);
+      else if (k === 'Tab') { /* keep focus inside the card */
+        var f = card.querySelectorAll('button'); if (!f.length) return;
+        var a = Array.prototype.indexOf.call(f, document.activeElement);
+        var n = e.shiftKey ? (a <= 0 ? f.length - 1 : a - 1) : (a + 1) % f.length;
+        f[n].focus();
+      }
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    }
+
+    function open() {
+      if (ov) return;
+      enteredEdit = false;
+      var withEdit = editorAvailable();
+      steps = STEPS.filter(function (s) { return !s.edit || withEdit; });
+      build();
+      window.addEventListener('keydown', onKey, true);
+      window.addEventListener('resize', place);
+      go(0);
+    }
+    function close() {
+      if (!ov) return;
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', place);
+      ov.parentNode.removeChild(ov); ov = hole = card = null;
+      if (enteredEdit && $.active) document.getElementById('_PHE_EDIT').click();
+      enteredEdit = false;
+      tourBtn.focus({ preventScroll: true });
+    }
+    tourBtn.addEventListener('click', open);
+  })();
 
   $.mergeBase = getTA() ? getTA().value : '';
   attachAutoMerge();
