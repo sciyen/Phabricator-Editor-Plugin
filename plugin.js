@@ -2483,28 +2483,95 @@ a.phabricator-remarkup-embed-image img{background:white;}
   });
 
   (function () {
-    var TR = /^\s*\|(?:[^|]+\|)+\s*$/, oRange = null, oTA = null;
-    var SEP_RE = /^\s*-{3,}\s*$/;
+    /* A table row: | cell | cell | … (cells may be empty) */
+    var TR = /^\s*\|(?:[^|\n]*\|)+\s*$/, oRange = null, oTA = null;
+    var SEP_RE = /^\s*:?-{3,}:?\s*$/;
     var tBtn = document.createElement('button'); tBtn.id = '_PHE_TBLBTN'; tBtn.textContent = 'Table Editor';
     var tMd = document.createElement('div'); tMd.id = '_PHE_TBLMOD';
     document.body.appendChild(tBtn); document.body.appendChild(tMd);
     function isTable(t) { var ls = t.trim().split('\n'); return ls.length > 0 && ls.every(function (l) { return TR.test(l); }); }
-    function isSepRow(row) { return row.every(function (c) { return SEP_RE.test(c); }); }
+    function isSepRow(row) { return row.length > 0 && row.every(function (c) { return SEP_RE.test(c); }); }
+    /* Cells of one row; keeps empty cells so columns don't shift. */
+    function splitRow(r) { return r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); }); }
+
+    /* The whole table touched by the selection [s, e): every table row on
+       the selected lines, grown up and down over the adjacent rows.  The
+       selection may cover one cell, part of a row or parts of several rows.
+       Returns null when no table is touched, or when two different tables
+       are (ambiguous). */
+    function findTableBlock(text, s, e) {
+      var lines = text.split('\n'), starts = [], p = 0;
+      for (var i = 0; i < lines.length; i++) { starts.push(p); p += lines[i].length + 1; }
+      function lineAt(pos) { var lo = 0, hi = lines.length - 1; while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (starts[mid] <= pos) lo = mid; else hi = mid - 1; } return lo; }
+      var a = lineAt(s), b = lineAt(e > s ? e - 1 : e); /* a selection ending at a line start doesn't touch that line */
+      var first = -1, last = -1;
+      for (var li = a; li <= b; li++) {
+        if (!TR.test(lines[li])) continue;
+        var bs = li; while (bs > 0 && TR.test(lines[bs - 1])) bs--;
+        var be = li; while (be < lines.length - 1 && TR.test(lines[be + 1])) be++;
+        if (first >= 0 && bs !== first) return null;
+        first = bs; last = be; li = be;
+      }
+      if (first < 0) return null;
+      var start = starts[first], end = starts[last] + lines[last].length;
+      var rows = lines.slice(first, last + 1).map(splitRow);
+      var body = rows.filter(function (r) { return !isSepRow(r); });
+      return {
+        start: start, end: end, text: text.substring(start, end),
+        rows: body.length, cols: Math.max.apply(null, body.map(function (r) { return r.length; }).concat([0]))
+      };
+    }
+
+    /* Screen position of character `pos` in a textarea (for keyboard selections). */
+    function caretXY(ta, pos) {
+      var m = document.createElement('div');
+      m.className = 'phe-bd'; m.style.visibility = 'hidden';
+      ta.parentElement.insertBefore(m, ta);
+      syncBackdropStyles(ta, m, null);
+      m.textContent = ta.value.substring(0, pos);
+      var sp = document.createElement('span'); sp.textContent = '​'; m.appendChild(sp);
+      var r = ta.getBoundingClientRect();
+      var xy = { x: r.left + sp.offsetLeft, y: r.top + sp.offsetTop - ta.scrollTop + (sp.offsetHeight || 16) };
+      m.parentElement.removeChild(m);
+      return { x: Math.max(r.left + 8, Math.min(r.right - 8, xy.x)), y: Math.max(r.top + 8, Math.min(r.bottom - 8, xy.y)) };
+    }
+
+    function hideTableBtn() { tBtn.style.display = 'none'; }
+    /* Show the Table Editor button when the selection touches a table. */
+    function checkTableSelection(x, y) {
+      var ta = document.activeElement;
+      if (!ta || ta.tagName !== 'TEXTAREA' || tMd.contains(ta)) { hideTableBtn(); return; }
+      var s = ta.selectionStart, end = ta.selectionEnd;
+      var blk = s !== end ? findTableBlock(ta.value, s, end) : null;
+      if (!blk) { hideTableBtn(); return; }
+      oTA = ta; oRange = { selectionStart: blk.start, selectionEnd: blk.end, originalText: blk.text };
+      tBtn.textContent = 'Table Editor · ' + blk.rows + '×' + blk.cols;
+      tBtn.title = 'Edit the whole table (' + blk.rows + ' rows × ' + blk.cols + ' columns)';
+      if (x == null) { var c = caretXY(ta, end); x = c.x; y = c.y; }
+      tBtn.style.display = 'block';
+      var bw = tBtn.offsetWidth, bh = tBtn.offsetHeight;
+      tBtn.style.left = Math.max(8, Math.min(window.innerWidth - bw - 8, x)) + 'px';
+      tBtn.style.top = Math.max(52, Math.min(window.innerHeight - bh - 8, y)) + 'px';
+      adjustHighlightAwayFromTableBtn();
+    }
     /* Table button and highlight button are both shown on mouseup timers so
        the selection is stable before we decide whether to show them. */
     window.addEventListener('mouseup', function (e) {
-      if (document.activeElement.type !== 'textarea') return;
-      setTimeout(function () {
-        var ta = document.activeElement, s = ta.selectionStart, end = ta.selectionEnd; var text = ta.value.substring(s, end);
-        if (isTable(text)) { oTA = ta; oRange = { selectionStart: s, selectionEnd: end, originalText: text }; tBtn.style.left = e.clientX + 'px'; tBtn.style.top = e.clientY + 'px'; tBtn.style.display = 'block'; }
-        else tBtn.style.display = 'none';
-      }, 10);
+      if (e.target === tBtn) return;
+      if (document.activeElement.type !== 'textarea') { hideTableBtn(); return; }
+      setTimeout(function () { checkTableSelection(e.clientX, e.clientY); }, 10);
+    });
+    /* keyboard selections: Shift+arrows, Shift+Home/End, Ctrl+A, … */
+    window.addEventListener('keyup', function (e) {
+      var ta = document.activeElement;
+      if (!ta || ta.tagName !== 'TEXTAREA') return;
+      if (ta.selectionStart === ta.selectionEnd) { if (tBtn.style.display !== 'none') hideTableBtn(); return; }
+      var k = e.key || ''; /* synthetic keyup events (preview refresh) carry no key */
+      if (e.shiftKey || /^(Shift|a|A)$/.test(k) || k.indexOf('Arrow') === 0) checkTableSelection(null, null);
     });
     tBtn.addEventListener('click', function () {
       if (!oRange || !isTable(oRange.originalText)) return;
-      var parsed = oRange.originalText.trim().split('\n').map(function (r) {
-        return r.trim().split('|').filter(function (c) { return c !== ''; }).map(function (c) { return c.trim(); });
-      });
+      var parsed = oRange.originalText.trim().split('\n').map(splitRow);
       var hasHeader = false;
       if (parsed.length >= 2 && isSepRow(parsed[1])) {
         hasHeader = true;
@@ -2884,8 +2951,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
         b: { en: K('Ctrl') + K('Z') + ' undoes any change — typing, shortcuts, toolbar buttons, table edits, replace. ' + K('Ctrl') + K('Y') + ' or ' + K('Ctrl') + K('Shift') + K('Z') + ' redoes.',
              zh: K('Ctrl') + K('Z') + ' 可以復原任何修改：打字、快捷鍵、工具列按鈕、表格編輯、取代都可以。' + K('Ctrl') + K('Y') + ' 或 ' + K('Ctrl') + K('Shift') + K('Z') + ' 重做。' } },
       { edit: true, target: function () { return $.remarkEl; }, t: { en: 'Selection helpers', zh: '選取文字的小工具' },
-        b: { en: 'Select text to get a !! button that toggles highlight. Select a whole Markdown table to get a Table Editor button. Pasting a table from Excel or a web page turns it into Remarkup.',
-             zh: '選取文字會出現 !! 按鈕，可加上或移除螢光標示。選取整個表格會出現 Table Editor 按鈕。從 Excel 或網頁貼上表格會自動轉成 Remarkup。' } },
+        b: { en: 'Select text to get a !! button that toggles highlight. Select any part of a table — even one cell — to get a Table Editor button for the whole table. Pasting a table from Excel or a web page turns it into Remarkup.',
+             zh: '選取文字會出現 !! 按鈕，可加上或移除螢光標示。選取表格的任何一部分（就算只有一格）都會出現整個表格的 Table Editor 按鈕。從 Excel 或網頁貼上表格會自動轉成 Remarkup。' } },
       { edit: true, target: '#_PHE_DIV', t: { en: 'Resize the panes', zh: '調整左右寬度' },
         b: { en: 'Drag the divider to change the width of the editor and the preview. Your place in the text is kept.',
              zh: '拖曳中間的分隔線可以調整編輯器和預覽的寬度，閱讀位置會保持不動。' } },
