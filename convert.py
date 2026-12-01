@@ -3,7 +3,7 @@ import subprocess
 import re
 import sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 # Windows consoles often default to a legacy codepage (e.g. cp950) that can't
 # encode emoji like "✏" in our own print() messages below; force UTF-8 so the
@@ -52,8 +52,34 @@ def build_bookmarklet(js_code):
     if normalized.lower().startswith('javascript:'):
         normalized = normalized[len('javascript:'):].lstrip()
     wrapped = '(function(){' + normalized + '})()'
-    # URL-encode the payload to make it safe for batch-file embedding.
-    return 'javascript:' + quote(wrapped, safe='')
+    return 'javascript:' + lean_encode(wrapped)
+
+
+def lean_encode(code):
+    """Percent-encode only what the browser would otherwise change.
+
+    Before running a javascript: URL the browser parses it as a URL and then
+    percent-decodes it.  Only these characters do not survive that round trip
+    as they are: '%' (it would start an escape), '#' (it would start the
+    fragment), control characters such as newlines and tabs (the URL parser
+    removes or trims them) and non-ASCII characters (kept ASCII-only so every
+    installer and bookmark file stores it unchanged).  Everything else,
+    spaces and quotes included, is left as is, so the bookmarklet is about a
+    third smaller than encoding every character with quote(safe='').
+    The installers never let a shell parse it (the .bat exits before the
+    data, the .sh uses a quoted heredoc, install.html escapes it as HTML).
+    """
+    out = []
+    for ch in code:
+        o = ord(ch)
+        if ch in '%#' or o < 0x20 or o >= 0x7f:
+            out.append(quote(ch, safe=''))
+        else:
+            out.append(ch)
+    encoded = ''.join(out)
+    if unquote(encoded) != code:
+        raise RuntimeError('bookmarklet encoding does not round-trip')
+    return encoded
 
 
 def extract_version(js_code):

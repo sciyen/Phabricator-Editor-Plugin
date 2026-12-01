@@ -194,7 +194,7 @@ Needs `python3` (preinstalled on most Linux distributions; on macOS run `xcode-s
 | `install-phab-editor.sh` | macOS / Linux installer (auto-generated with LF line endings, not committed — release asset) |
 | `install.template.html` | Tracked template for the drag-and-drop install page |
 | `install.html` | Drag-and-drop install page for any OS / browser (auto-generated, not committed — release asset) |
-| `convert.py` | Build script: minifies `plugin.js` with [terser](https://terser.org/), wraps it as a bookmarklet, and renders the three installers (`.bat`, `.sh`, `install.html`) from their templates |
+| `convert.py` | Build script: minifies `plugin.js` with [terser](https://terser.org/), wraps it as a bookmarklet (percent-encoding only `%`, `#`, control and non-ASCII characters — what the browser's URL handling would otherwise change), and renders the three installers (`.bat`, `.sh`, `install.html`) from their templates |
 | `CHANGELOG.md` | User-facing changelog; one `## v<version>` section per release (used for the release notes) |
 | `release_notes.py` | Builds a GitHub Release body from `CHANGELOG.md` + install instructions |
 | `assets/` | Static assets (screenshots, etc.) |
