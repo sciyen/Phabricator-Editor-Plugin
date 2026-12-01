@@ -284,7 +284,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
 /* deeper headings: a panel that peeks in at the screen's right edge and
    slides fully into view when the pointer moves onto it */
 #_PHE_MM_HIER{position:fixed;z-index:9999998;top:0;right:0;display:none;box-sizing:border-box;
-  min-width:180px;max-width:280px;max-height:60vh;overflow-y:auto;overscroll-behavior:contain;padding:6px 4px;
+  min-width:180px;max-width:280px;max-height:50vh;overflow-y:auto;overscroll-behavior:contain;padding:6px 4px;
   background:var(--phe-surface);color:var(--phe-text);border:1px solid var(--phe-border);border-radius:var(--phe-radius-lg);
   box-shadow:var(--phe-shadow);font:12px/1.4 var(--phe-font);
   transition:transform .3s cubic-bezier(.25,.46,.45,.94),opacity .2s;}
@@ -1137,7 +1137,15 @@ a.phabricator-remarkup-embed-image img{background:white;}
     clearTimeout(_hierTimer); _hierFor = null;
     MM_HIER.classList.remove('peek', 'open'); MM_HIER.innerHTML = '';
   }
-  function hierSchedHide() { clearTimeout(_hierTimer); _hierTimer = setTimeout(hierHide, 400); }
+  /* slide the panel out past the right edge, then drop it */
+  function hierSlideOut() {
+    clearTimeout(_hierTimer);
+    if (!MM_HIER.classList.contains('peek') && !MM_HIER.classList.contains('open')) return;
+    _hierFor = null;
+    MM_HIER.style.transform = 'translateX(' + (MM_HIER.offsetWidth + 4) + 'px)';
+    _hierTimer = setTimeout(hierHide, 320);
+  }
+  function hierSchedHide() { clearTimeout(_hierTimer); _hierTimer = setTimeout(hierSlideOut, 400); }
   function hierPlace(open) {
     var w = MM_HIER.offsetWidth, h = MM_HIER.offsetHeight;
     /* peek: only a sliver at the screen edge; open: slid fully into view with
@@ -1145,16 +1153,16 @@ a.phabricator-remarkup-embed-image img{background:white;}
        that just reached that edge (it covers the minimap while open) */
     var x = open ? 0 : w - HIER_SLIVER;
     MM_HIER.style.transform = 'translateX(' + x + 'px)';
-    /* top just above the hovered button (kept on screen), so moving the
-       pointer straight right from the button always lands on the panel;
+    /* vertically centred on the hovered button (kept on screen), so moving
+       the pointer straight right from the button always lands on the panel;
        read live, since unfolding a group can move the minimap */
     var it = MM_HIER._item && MM_HIER._item.isConnected ? MM_HIER._item.getBoundingClientRect() : null;
-    var y = (it ? it.top + it.height / 2 : window.innerHeight / 2) - 24;
+    var y = (it ? it.top + it.height / 2 : window.innerHeight / 2) - h / 2;
     MM_HIER.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, y)) + 'px';
   }
   function hierPeek(node, itemEl) {
     clearTimeout(_hierTimer);
-    if (_hierFor === node && MM_HIER.classList.contains('peek')) return;
+    if (_hierFor === node && MM_HIER.classList.contains('peek')) { hierPlace(false); return; }
     var rows = node.hierRows ? node.hierRows() : [];
     if (!rows.length) { if (!MM_HIER.classList.contains('open')) hierHide(); return; }
     _hierFor = node;
@@ -1182,7 +1190,15 @@ a.phabricator-remarkup-embed-image img{background:white;}
     MM_TIP.style.opacity = '0';
     hierPlace(true);
   });
-  MM_HIER.addEventListener('mouseleave', hierSchedHide);
+  /* leaving: slide back to the sliver at once, then out of view unless the
+     pointer returns to the panel or its button */
+  MM_HIER.addEventListener('mouseleave', function () {
+    if (_hierFor && MM_HIER.classList.contains('open')) {
+      MM_HIER.classList.remove('open'); MM_HIER.classList.add('peek');
+      hierPlace(false);
+    }
+    hierSchedHide();
+  });
   /* the wheel scrolls the list, never the page behind it */
   MM_HIER.addEventListener('wheel', function (e) {
     var atTop = MM_HIER.scrollTop <= 0, atEnd = MM_HIER.scrollTop + MM_HIER.clientHeight >= MM_HIER.scrollHeight - 1;
@@ -1506,6 +1522,18 @@ a.phabricator-remarkup-embed-image img{background:white;}
     return levels.filter(function (l, i) { return levels.indexOf(l) === i; }).sort(function (a, b) { return a - b; });
   }
 
+  /* Depth of each heading level in the minimap: the button level is the
+     highest level with more than one heading (a lone title h1 over several
+     h2 gives h2 buttons, and so on down).  Any lone headings above it are
+     buttons too, so nothing becomes unreachable; deeper levels go in the
+     hierarchy panel, indented by rank. */
+  function levelDepths(levels) {
+    var ranks = levelRanks(levels), b = 0;
+    var count = function (r) { return levels.filter(function (l) { return l === r; }).length; };
+    while (b < ranks.length - 1 && count(ranks[b]) < 2) b++;
+    return function (l) { return Math.max(0, ranks.indexOf(l) - b); };
+  }
+
   function rebuildMinimap() {
     MM._lines.innerHTML = ''; _mmItems = []; _mmHeadings = [];
     var list = [];
@@ -1514,12 +1542,12 @@ a.phabricator-remarkup-embed-image img{background:white;}
          the rendered heading is only used for its position).  The highest
          level present is the top-level "main heading". */
       var pvIdx = 0, ents = matchHeadings();
-      var ranks = levelRanks(ents.filter(function (en) { return en.li >= 0; }).map(function (en) { return en.level; }));
+      var depthOf = levelDepths(ents.filter(function (en) { return en.li >= 0; }).map(function (en) { return en.level; }));
       ents.forEach(function (en) {
         var idx = en.h ? pvIdx++ : -1;
         if (en.li < 0) return; /* preview-only (stale render): not in the source */
         list.push({
-          depth: ranks.indexOf(en.level),
+          depth: depthOf(en.level),
           label: en.h ? headingText(en.h) : plainHeading(en.label),
           top: function () { return entryPreviewTop(en, idx); },
           scroll: function () {
@@ -1543,8 +1571,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
       var descEl = document.querySelector('.phui-property-list-section .phabricator-remarkup, .phui-document-view .phabricator-remarkup');
       if (descEl) {
         var dhs = visibleHeadings(descEl);
-        var dRanks = levelRanks(dhs.map(function (h) { return +h.tagName.charAt(1); }));
-        dhs.forEach(function (h) { list.push(hEntry(h, dRanks.indexOf(+h.tagName.charAt(1)))); });
+        var dDepth = levelDepths(dhs.map(function (h) { return +h.tagName.charAt(1); }));
+        dhs.forEach(function (h) { list.push(hEntry(h, dDepth(+h.tagName.charAt(1)))); });
       }
       Array.from(document.querySelectorAll('.phui-timeline-event-view')).forEach(function (ev) {
         /* the draft shown in the add-comment preview is not a comment yet */
