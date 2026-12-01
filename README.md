@@ -15,6 +15,8 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Current version: `v2.4.1`
 
 ## v2.4.1 Changes
+- **One-step install on macOS and Linux**: `curl -fsSL …/install-phab-editor.sh | bash` adds (or updates) the bookmark in Chrome, Edge, Brave, Chromium and Firefox.
+- **Drag-and-drop install page for any OS**: `install.html` — drag one button to the bookmarks bar, with a copy-and-paste fallback; English / 中文.
 - **Fixed the Windows installer printing garbage.** Installers built by the release workflow (on Linux) had LF-only line endings, which made `cmd.exe` lose its place in the file and try to run the embedded bookmarklet and PowerShell code as commands. The installer is now always written with CRLF line endings, and its batch logic runs first and exits before the embedded data, so `cmd.exe` never reads that data.
 
 ## v2.4.0 Changes
@@ -128,30 +130,45 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 ### Comment Block ID
 - Displays a block ID next to each timeline comment (e.g. `T1234#12345`). Click to copy to clipboard.
 
-## Install (Windows One-Click)
+## Install
 
-Use `install-phab-editor.bat` for automatic installation on Windows. It is **not** part of the repo checkout — each release builds it fresh with the current version's bookmarklet baked in, so always grab it from the Releases page rather than an old copy on disk.
+Pick whichever suits you — all three install the same bookmark. The installers are built fresh for every release, so always download them from the [Releases page](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases) (the links below always point at the latest one).
 
-1. Download [`install-phab-editor.bat` (always the latest release)](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.bat). To get a specific older version instead, open the [Releases page](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases) and download that release's versioned asset (e.g. `install-phab-editor-v2.3.1.bat`).
-2. Double-click `install-phab-editor.bat`.
-3. Choose target browser:
-    - Chrome
-    - Edge
-    - Firefox
-    - All
-4. Wait until installation completes, then re-open browser if needed.
-5. Open Phabricator and click the installed bookmark `✏Phab Editor v2.4.1`.
+| | How | Works on |
+|---|---|---|
+| **Drag and drop** | open `install.html`, drag one button to the bookmarks bar | any OS, any browser (Safari too) |
+| **Windows one-click** | double-click `install-phab-editor.bat` | Chrome, Edge, Firefox |
+| **macOS / Linux one-line** | paste one command into Terminal | Chrome, Edge, Brave, Chromium, Firefox |
 
-Notes:
-- The installer may close and re-open your browser to update bookmarks safely.
-- If Python is missing, auto-install for some browsers may be skipped.
+### Drag and drop (any OS)
+1. Download [`install.html`](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install.html) and open it in your browser.
+2. Show the bookmarks bar if it is hidden (`Ctrl+Shift+B`, or `⌘+Shift+B` on macOS).
+3. Drag the blue **✏Phab Editor** button onto the bookmarks bar.
 
-## Install as Bookmark (Manual)
+If your browser won't accept the drag (some refuse very long links), use the page's **Copy bookmarklet** button, then right-click the bookmarks bar → *Add page…* and paste it as the URL. The page is in English and Chinese. When updating, delete the old bookmark first.
 
-1. Download [`plugin-inline.js` from the latest release](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/plugin-inline.js) (or build it yourself, see Development).
-2. Make the bookmarks bar visible in your browser. In Chrome: click the three-dot menu → Bookmarks → Show bookmarks bar.
-3. Right-click on the bookmarks bar → Add page. Paste the content of `plugin-inline.js` into the URL field.
-4. Done! Click the bookmark to activate the plugin.
+### Windows one-click
+1. Download [`install-phab-editor.bat`](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.bat). (Each release also carries a copy with the version in its name, e.g. `install-phab-editor-v2.4.1.bat` — same file.)
+2. Double-click it and choose the browser: Chrome / Edge / Firefox / All.
+3. Wait until it finishes; the browser is closed and reopened automatically.
+4. Open Phabricator and click the installed bookmark `✏Phab Editor v2.4.1`.
+
+Needs Python (for writing the bookmark files); without it the installer says so and skips that browser.
+
+### macOS / Linux one-line
+Paste this into Terminal:
+```bash
+curl -fsSL https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.sh | bash
+```
+It lists the browsers it finds (Chrome, Edge, Brave, Chromium, Firefox — including snap builds on Linux), asks which one, closes it, adds the bookmark to every profile and reopens it. Running it again with a newer version **updates the existing bookmark** instead of adding a second one.
+
+Options (after `bash -s --` when piping, or directly with a downloaded copy):
+```bash
+bash install-phab-editor.sh --browser chrome --yes
+```
+`--browser chrome|edge|brave|chromium|firefox|all` (comma-separated for several), `--yes` (don't ask before closing browsers), `--no-restart`, `--lang en|zh`.
+
+Needs `python3` (preinstalled on most Linux distributions; on macOS run `xcode-select --install` if it is missing). Safari is not supported by the script — use the drag-and-drop page.
 
 ## File Structure
 | File | Description |
@@ -159,8 +176,12 @@ Notes:
 | `plugin.js` | Source code (readable) |
 | `plugin-inline.js` | Minified bookmarklet (auto-generated, not committed) |
 | `install-phab-editor.template.bat` | Tracked template for the installer (placeholder bookmarklet/name) |
-| `install-phab-editor.bat` | Windows one-click installer with the real bookmarklet baked in (auto-generated, not committed — only published as a release asset) |
-| `convert.py` | Build script: minifies `plugin.js` with [terser](https://terser.org/), wraps it as a bookmarklet, and renders `install-phab-editor.bat` from the template |
+| `install-phab-editor.bat` | Windows one-click installer with the real bookmarklet baked in (auto-generated with CRLF line endings, not committed — only published as a release asset) |
+| `install-phab-editor.template.sh` | Tracked template for the macOS / Linux installer |
+| `install-phab-editor.sh` | macOS / Linux installer (auto-generated with LF line endings, not committed — release asset) |
+| `install.template.html` | Tracked template for the drag-and-drop install page |
+| `install.html` | Drag-and-drop install page for any OS / browser (auto-generated, not committed — release asset) |
+| `convert.py` | Build script: minifies `plugin.js` with [terser](https://terser.org/), wraps it as a bookmarklet, and renders the three installers (`.bat`, `.sh`, `install.html`) from their templates |
 | `CHANGELOG.md` | User-facing changelog; one `## v<version>` section per release (used for the release notes) |
 | `release_notes.py` | Builds a GitHub Release body from `CHANGELOG.md` + install instructions |
 | `assets/` | Static assets (screenshots, etc.) |
@@ -172,7 +193,7 @@ Notes:
     ```bash
     python3 convert.py
     ```
-4. Paste the content of `plugin-inline.js` into a bookmark URL field to test, or double-click the freshly generated `install-phab-editor.bat`.
+4. Test with any of the generated installers — open `install.html`, double-click `install-phab-editor.bat` (Windows), or run `bash install-phab-editor.sh` (macOS / Linux).
 
 ## Cutting a Release
 A push of a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds `plugin-inline.js` and `install-phab-editor.bat` and creates a **draft** GitHub Release with both files attached (the installer under both its versioned name and the unversioned `install-phab-editor.bat`, so the `releases/latest/download/install-phab-editor.bat` link always resolves to the newest version). The release body is auto-filled from [`CHANGELOG.md`](CHANGELOG.md) plus installation steps — see [`release_notes.py`](release_notes.py).
