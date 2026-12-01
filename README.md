@@ -20,6 +20,7 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - Editor/preview scroll sync is anchored on matching headings, so images, tables and code blocks no longer push the two panes out of alignment.
 - Edit-mode minimap jumps land on the right heading, including formatted or repeated titles.
 - Dragging the divider, toggling Half/Full or resizing the window keeps the editor position and realigns the preview; the syntax-highlight backdrop stays aligned with the text.
+- **Undo / Redo for every edit**: `Ctrl-Z` undoes and `Ctrl-Y` / `Ctrl-Shift-Z` redo any change to the text — typing, hotkeys, auto-pairing, Tab/Enter handling, the `!!` button, Find & Replace, the table editor, table paste, Phabricator's toolbar buttons and AutoMerge. Continuous typing is undone as one step instead of one character at a time.
 
 ## v2.3.1 Changes
 - **Auto-Join**: Save on a Task/Event edit form now automatically adds you to Subscribers/Invitees if you're not already on it.
@@ -55,6 +56,8 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - **Auto Update toggle** — switch off live preview re-rendering on every keystroke and refresh manually with the floating "↻ Update" button instead (useful for long documents)
 - **Syntax highlight backdrop** — headings, bold, lists, brackets, and other Remarkup syntax are highlighted with color blocks in the editor
 - Hotkeys:
+    - `Ctrl-Z`: Undo — works for every change, including those made by the plugin's buttons and hotkeys and by Phabricator's toolbar; continuous typing is one step
+    - `Ctrl-Y` / `Ctrl-Shift-Z`: Redo (`Cmd` on macOS)
     - `Ctrl-B`: Bold
     - `Ctrl-I`: Italic
     - `Ctrl-S`: Save (triggers AutoMerge)

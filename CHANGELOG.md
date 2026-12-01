@@ -9,6 +9,7 @@
 - Fix: Edit-mode minimap jumps land on the right heading, including formatted (`**bold**`, `[[link|text]]`) or repeated titles; `=` lines inside code blocks are ignored.
 - Fix: dragging the divider, toggling Half/Full or resizing the window keeps the editor position and realigns the preview.
 - Fix: the syntax-highlight backdrop stays aligned with the text after the editor is resized.
+- **Undo / Redo for every edit**: `Ctrl-Z` undoes and `Ctrl-Y` / `Ctrl-Shift-Z` (`Cmd` on macOS, or the right-click menu) redo any change to the editor text: typing, hotkeys (`Ctrl-B`/`Ctrl-I`), auto-pairing, Tab/Shift-Tab indent, list continuation on Enter, the `!!` button, Find & Replace, the table editor, table paste, Phabricator's own toolbar buttons and AutoMerge. Previously these script edits wiped or bypassed the browser's undo history, and typing in Edit Mode was undone one character at a time; continuous typing is now one undo step.
 
 ## v2.3.1
 - **Auto-Join**: Save on a Task/Event edit form now automatically adds you to Subscribers/Invitees if you're not already on it. No-op if you're already on it, and never blocks Save if detection fails.

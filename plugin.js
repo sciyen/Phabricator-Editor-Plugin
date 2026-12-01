@@ -207,6 +207,154 @@ a.phabricator-remarkup-embed-image img{background:white;}
       document.querySelector('textarea.remarkup-assist-textarea') ||
       document.querySelector('textarea');
   }
+  /* ────────────────── UNDO / REDO ──────────────────
+     The browser's own undo history is unusable here:
+     - assigning textarea.value wipes it, and setRangeText() is not recorded,
+       so nothing the plugin (or Phabricator's assist bar) changed could be
+       undone;
+     - Chrome closes the current typing step whenever any element is added
+       to or removed from the page, which the syntax highlight, minimap and
+       live preview do on every keystroke, so typing was undone one
+       character at a time.
+     So each editable textarea keeps its own history.  Every change is
+     recorded – typing, paste, cut, drag-and-drop, and any script writing
+     .value or calling setRangeText() – and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z
+     (Cmd on macOS) and the context-menu Undo/Redo step through it.
+     Continuous typing (or deleting) is grouped into one step; every other
+     change is a step of its own. */
+  var _nativeValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  var _nativeSetRangeText = HTMLTextAreaElement.prototype.setRangeText;
+  var UNDO_MAX = 500, UNDO_MERGE_MS = 1000;
+
+  /* Scroll the textarea just enough to show character `pos`. */
+  function revealInTextarea(ta, pos) {
+    if (!ta.parentElement || ta.scrollHeight <= ta.clientHeight) return;
+    var m = document.createElement('div');
+    m.className = 'phe-bd'; m.style.visibility = 'hidden';
+    ta.parentElement.insertBefore(m, ta);
+    syncBackdropStyles(ta, m, null);
+    m.textContent = _nativeValue.get.call(ta).substring(0, pos);
+    var sp = document.createElement('span'); sp.textContent = '​'; m.appendChild(sp);
+    var y = sp.offsetTop, h = sp.offsetHeight || 16;
+    m.parentElement.removeChild(m);
+    var st = ta.scrollTop, ch = ta.clientHeight;
+    if (y < st || y + h > st + ch) ta.scrollTop = Math.max(0, y - Math.round(ch / 3));
+  }
+
+  function makeUndoable(ta) {
+    if (!ta || ta.tagName !== 'TEXTAREA' || ta._pheUndo) return;
+    var getV = function () { return _nativeValue.get.call(ta); };
+    var sel = function () { return [ta.selectionStart, ta.selectionEnd]; };
+    /* entry: v = text after the change, b / a = selection before / after it */
+    var H = { s: [{ v: getV(), b: sel(), a: sel(), at: 0, kind: '' }], i: 0, busy: false, pre: null };
+    ta._pheUndo = H;
+    function top() { return H.s[H.i]; }
+    function push(v, before, after, kind) {
+      var now = Date.now(), t = top();
+      H.s.length = H.i + 1; /* a new change drops the redo branch */
+      if ((kind === 'type' || kind === 'del') && kind === t.kind && now - t.at < UNDO_MERGE_MS &&
+          before[0] === t.a[0] && before[1] === t.a[1]) {
+        t.v = v; t.a = after; t.at = now; return;
+      }
+      H.s.push({ v: v, b: before, a: after, at: now, kind: kind });
+      if (H.s.length > UNDO_MAX) H.s.shift();
+      H.i = H.s.length - 1;
+    }
+    /* Record a change that reached the textarea without going through us. */
+    function catchUp() {
+      var v = getV();
+      if (v !== top().v) push(v, top().a, sel(), 'ext');
+    }
+    function go(dir) {
+      catchUp();
+      var j = H.i + dir;
+      if (j < 0 || j >= H.s.length) return false;
+      var sl = dir < 0 ? H.s[H.i].b : H.s[j].a, v = H.s[j].v, st = ta.scrollTop;
+      H.busy = true;
+      _nativeValue.set.call(ta, v);
+      H.i = j; H.s[j].at = 0; /* typing after an undo starts a new step */
+      ta.scrollTop = st;
+      var s0 = Math.min(sl[0], v.length), s1 = Math.min(sl[1], v.length);
+      HTMLTextAreaElement.prototype.setSelectionRange.call(ta, s0, s1);
+      revealInTextarea(ta, s0);
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
+      H.busy = false;
+      return true;
+    }
+    H.undo = function () { return go(-1); };
+    H.redo = function () { return go(1); };
+
+    ta.addEventListener('beforeinput', function (e) {
+      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+        e.preventDefault(); go(e.inputType === 'historyUndo' ? -1 : 1); return;
+      }
+      catchUp();
+      H.pre = sel();
+    });
+    ta.addEventListener('input', function (e) {
+      if (H.busy) return;
+      var v = getV(); if (v === top().v) return; /* synthetic 'input' with no change */
+      var it = e.inputType || '';
+      var kind = (it === 'insertText' && e.data && e.data.indexOf('\n') < 0) ? 'type'
+        : /^deleteContent(Backward|Forward)$/.test(it) ? 'del' : 'other';
+      push(v, H.pre || top().a, sel(), kind);
+      H.pre = null;
+    });
+    /* Script writes don't fire 'input'; announce them once (after the
+       caller has finished) so the highlight, preview and Save button follow. */
+    var notifyPending = false;
+    function notify() {
+      if (notifyPending) return;
+      notifyPending = true;
+      Promise.resolve().then(function () {
+        notifyPending = false;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    /* Script writes: Phabricator's assist bar, AutoMerge, Find/Replace,
+       table editor, shortcuts, … */
+    Object.defineProperty(ta, 'value', {
+      configurable: true, enumerable: true,
+      get: getV,
+      set: function (v) {
+        v = v == null ? '' : String(v);
+        if (H.busy) { _nativeValue.set.call(ta, v); return; }
+        catchUp();
+        var b = sel(), st = ta.scrollTop;
+        _nativeValue.set.call(ta, v);
+        ta.scrollTop = st;
+        if (v !== top().v) { push(v, b, sel(), 'prog'); notify(); }
+      }
+    });
+    ta.setRangeText = function () {
+      catchUp();
+      var b = sel();
+      var r = _nativeSetRangeText.apply(ta, arguments);
+      var v = getV();
+      if (v !== top().v) { push(v, b, sel(), 'prog'); notify(); }
+      return r;
+    };
+  }
+  /* Cover every textarea the user can edit, including ones Phabricator
+     creates later (inline comment dialogs). */
+  Array.prototype.forEach.call(document.querySelectorAll('textarea'), makeUndoable);
+  document.addEventListener('focusin', function (e) { if (e.target && e.target.tagName === 'TEXTAREA') makeUndoable(e.target); }, true);
+  document.addEventListener('mousedown', function (e) {
+    var bar = e.target && e.target.closest && e.target.closest('.remarkup-assist-bar');
+    if (bar && bar.parentElement) Array.prototype.forEach.call(bar.parentElement.querySelectorAll('textarea'), makeUndoable);
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'TEXTAREA' || !(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+    var k = (e.key || '').toLowerCase(), c = e.code;
+    var isZ = k === 'z' || c === 'KeyZ', isY = k === 'y' || c === 'KeyY';
+    if (!(isZ || (isY && !e.shiftKey))) return;
+    makeUndoable(t);
+    e.preventDefault(); e.stopPropagation();
+    if (isZ && !e.shiftKey) t._pheUndo.undo(); else t._pheUndo.redo();
+  }, true);
+
   function getPreviewEl(multi) {
     if (!multi) {
       var c1 = document.querySelector('.phui-comment-preview-view div.phui-timeline-view');
