@@ -3,6 +3,8 @@
 > When cutting a new release, add a `## v<version>` section here (matching `PLUGIN_VERSION` in `plugin.js` exactly). The release workflow automatically pulls the matching section into the GitHub Release notes.
 
 ## v2.4.1
+- **One-step install on macOS and Linux**: `curl -fsSL https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.sh | bash` finds Chrome, Edge, Brave, Chromium and Firefox (including snap builds), closes the chosen browser, adds the bookmark to every profile and reopens it. Re-running with a newer version updates the existing bookmark instead of adding a second one. Options: `--browser`, `--yes`, `--no-restart`, `--lang`.
+- **Drag-and-drop install page for any OS / browser**: `install.html` (release asset) — drag one button onto the bookmarks bar, or copy the bookmarklet and paste it as a bookmark URL; English / 中文, light / dark.
 - Fix: the Windows installer (`install-phab-editor.bat`) printed garbage instead of the install menu. Release builds run on Linux and wrote the file with LF-only line endings; with UTF-8 text, `cmd.exe` then lost its place while skipping the embedded bookmarklet and PowerShell code and tried to run them as commands. The installer is now always written with CRLF line endings, and its batch logic comes first and exits before the embedded data, so `cmd.exe` never has to read or skip it. (The v2.3.1 and v2.4.0 release installers were affected.)
 
 ## v2.4.0

@@ -8,14 +8,19 @@ CHANGELOG_FILE = Path('CHANGELOG.md')
 
 INSTALL_INSTRUCTIONS = """## Installation
 
-1. Download this release's `install-phab-editor.bat` attachment.
-2. Double-click to run it (a small window will pop up).
-3. Choose which browser to install for: Chrome / Edge / Firefox / All.
-4. Wait for installation to finish; your browser may close and reopen automatically.
-5. Open Phabricator and click the "✏Phab Editor {version}" bookmark to start using it.
+Pick one — they all install the same "✏Phab Editor {version}" bookmark:
 
-Can't find the attachment, or want the newest version? README also has an \
-"always latest" download link:
+- **Any OS (drag and drop):** download `install.html`, open it, and drag the blue button onto your bookmarks bar.
+- **Windows:** download `install-phab-editor.bat`, double-click it and choose Chrome / Edge / Firefox / All. \
+The browser is closed and reopened automatically.
+- **macOS / Linux:** paste this into Terminal and choose the browser:
+
+  ```bash
+  curl -fsSL https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.sh | bash
+  ```
+
+Then open Phabricator and click the bookmark. Always-latest links:
+https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install.html ·
 https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.bat
 """
 

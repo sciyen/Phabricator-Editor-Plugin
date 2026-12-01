@@ -58,4 +58,6 @@ jobs:
           --notes-file release_notes.md \
           plugin-inline.js \
           install-phab-editor.bat \
-          "install-phab-editor-${GITHUB_REF_NAME}.bat"
+          "install-phab-editor-${GITHUB_REF_NAME}.bat" \
+          install-phab-editor.sh \
+          install.html

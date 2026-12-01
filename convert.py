@@ -1,3 +1,4 @@
+import html
 import subprocess
 import re
 import sys
@@ -18,6 +19,10 @@ BOOKMARKLET_FILE = Path('plugin-inline.js')
 BAT_TEMPLATE = Path('install-phab-editor.template.bat')
 BAT_FILE = Path('install-phab-editor.bat')
 BAT_NAME_PREFIX = '✏Phab Editor'
+SH_TEMPLATE = Path('install-phab-editor.template.sh')
+SH_FILE = Path('install-phab-editor.sh')
+HTML_TEMPLATE = Path('install.template.html')
+HTML_FILE = Path('install.html')
 
 
 def minify_with_terser(js_code):
@@ -109,6 +114,36 @@ def update_bat_bookmarklet(template_path, output_path, bookmarklet, version):
     output_path.write_bytes(('\r\n'.join(updated_lines) + '\r\n').encode('utf-8'))
 
 
+
+def render_sh_installer(template_path, output_path, bookmarklet, version):
+    """Render the macOS / Linux installer.
+
+    bash needs LF line endings (the opposite of cmd.exe), so the bytes are
+    written explicitly, and the file is made executable.
+    """
+    content = template_path.read_text(encoding='utf-8').replace('\r\n', '\n')
+    if content.count('__PHE_BOOKMARKLET__') != 1 or content.count("BM_NAME='__PHE_NAME__'") != 1:
+        raise RuntimeError(f'Placeholders missing in {template_path}')
+    name = f'{BAT_NAME_PREFIX} {version}'.replace("'", "'\\''")
+    content = content.replace("BM_NAME='__PHE_NAME__'", f"BM_NAME='{name}'")
+    content = content.replace('__PHE_BOOKMARKLET__', bookmarklet)
+    output_path.write_bytes(content.encode('utf-8'))
+    output_path.chmod(0o755)
+
+
+def render_html_installer(template_path, output_path, bookmarklet, version):
+    """Render the drag-and-drop install page (works in any OS / browser)."""
+    content = template_path.read_text(encoding='utf-8')
+    for ph in ('__PHE_BOOKMARKLET__', '__PHE_NAME__', '__PHE_VERSION__'):
+        if ph not in content:
+            raise RuntimeError(f'{ph} missing in {template_path}')
+    content = (content
+               .replace('__PHE_BOOKMARKLET__', html.escape(bookmarklet, quote=True))
+               .replace('__PHE_NAME__', html.escape(f'{BAT_NAME_PREFIX} {version}'))
+               .replace('__PHE_VERSION__', html.escape(version)))
+    output_path.write_bytes(content.encode('utf-8'))
+
+
 def main():
     # Read the source file
     content = PLUGIN_FILE.read_text(encoding='utf-8')
@@ -126,6 +161,9 @@ def main():
 
     # Render the batch installer from its template.
     update_bat_bookmarklet(BAT_TEMPLATE, BAT_FILE, bookmarklet, version)
+    # ... and the macOS / Linux installer and the drag-and-drop page.
+    render_sh_installer(SH_TEMPLATE, SH_FILE, bookmarklet, version)
+    render_html_installer(HTML_TEMPLATE, HTML_FILE, bookmarklet, version)
 
     original_size = len(content)
     minified_size = len(bookmarklet)
@@ -135,6 +173,7 @@ def main():
         f'({ratio:.1f}% reduction)'
     )
     print(f'Updated {BAT_FILE} with BM_NAME={BAT_NAME_PREFIX} {version}')
+    print(f'Wrote {SH_FILE} and {HTML_FILE}')
 
 
 if __name__ == '__main__':
