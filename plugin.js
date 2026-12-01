@@ -1265,24 +1265,19 @@ a.phabricator-remarkup-embed-image img{background:white;}
   function headingText(h) { return (h.textContent || '').split('\n')[0].trim(); }
 
   /* Build the minimap from a document-ordered list of entries
-     { root, label, top(), scroll() }.  Only root entries (main headings,
-     comments) are shown; every entry after a root up to the next root is
-     one of its sub-headings, listed flat in document order and revealed by
-     hovering the root's button.  Entries before the first root are roots. */
+     { depth, label, top(), scroll() }.  Depth-0 entries (main headings,
+     comments) are the buttons; every entry after one, up to the next, is
+     listed — indented by depth — in that button's hierarchy panel.  Entries
+     before the first button become buttons. */
   function mmBuild(list) {
-    var roots = [], cur = null, sub = null;
+    var roots = [], cur = null;
     list.forEach(function (en) {
       var d = en.depth == null ? (en.root ? 0 : 1) : en.depth;
-      if (d === 0 || !cur) { cur = { en: en, kids: [], parent: null, deep: [], rows: [] }; roots.push(cur); sub = null; return; }
-      if (d === 1) { sub = { en: en, kids: [], parent: cur, deep: [], rows: [] }; cur.kids.push(sub); cur.rows.push({ depth: 1, en: en }); return; }
-      /* deeper than the buttons: listed in the hierarchy panel */
-      (sub || cur).deep.push({ depth: d, en: en });
+      if (d === 0 || !cur) { cur = { en: en, kids: [], parent: null, rows: [] }; roots.push(cur); return; }
+      /* everything below a main heading is listed in its hierarchy panel */
       cur.rows.push({ depth: d, en: en });
-      cur.hasDeep = true;
     });
-    function rowsOf(node) {
-      return function () { return node.parent ? node.deep : (node.hasDeep ? node.rows : []); };
-    }
+    function rowsOf(node) { return function () { return node.rows; }; }
     var keep = Object.create(null);
     (function render(nodes, into, prefix) {
       nodes.forEach(function (node, i) {
@@ -1403,15 +1398,29 @@ a.phabricator-remarkup-embed-image img{background:white;}
   }
 
   /* `= Heading =` lines in the source, skipping fenced code blocks. */
+  /* Headings in the source, as Phabricator's header rule reads them
+     (PhutilRemarkupHeaderBlockRule): "= Title =" … "===== Title =====",
+     Markdown style "# Title" / "## Title" … "#####", and underlined
+     "Title" + "====" (level 1) / "----" (level 2).  Fenced code is skipped. */
   function scanSourceHeadings(text) {
-    var out = [], inFence = false, eqRe = /^(={1,6})\s*(.*?)\s*=*\s*$/;
-    text.split('\n').forEach(function (line, li) {
-      if (/^\s*```/.test(line)) { inFence = !inFence; return; }
-      if (inFence) return;
-      var m = eqRe.exec(line);
-      if (!m || !m[2].trim()) return;
-      out.push({ level: m[1].length, label: m[2].trim(), li: li });
-    });
+    var out = [], inFence = false, lines = text.split('\n');
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li];
+      if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      if (/^(={1,5}|#{2,5}|# )/.test(line)) {
+        var lvl = 0;
+        while (lvl < 5 && (line.charAt(lvl) === '=' || line.charAt(lvl) === '#')) lvl++;
+        var label = line.replace(/^[\s=#]+|[\s=#]+$/g, '');
+        if (label) out.push({ level: lvl, label: label, li: li });
+        continue;
+      }
+      var next = lines[li + 1];
+      if (next !== undefined && line.trim() && !/^\s*```/.test(line) && /^[-=]{2,}\s*$/.test(next)) {
+        out.push({ level: next.charAt(0) === '=' ? 1 : 2, label: line.trim(), li: li });
+        li++; /* the underline */
+      }
+    }
     return out;
   }
 
@@ -1490,9 +1499,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }
 
-  /* Heading levels that actually occur, highest first: the first is the
-     long button, the second the short one, deeper ones go in the panel
-     (so h1 + h6 are both buttons). */
+  /* Heading levels that actually occur, highest first: the first gets the
+     minimap buttons, the others are listed (indented) in each button's
+     hierarchy panel. */
   function levelRanks(levels) {
     return levels.filter(function (l, i) { return levels.indexOf(l) === i; }).sort(function (a, b) { return a - b; });
   }
@@ -1548,7 +1557,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
           scroll: function () { scrollPageTo(ev); }
         });
         var chs = visibleHeadings(remarkup);
-        /* the comment is the long button; its own headings start one level down */
+        /* the comment is the button; its headings go in its panel */
         var cRanks = levelRanks(chs.map(function (h) { return +h.tagName.charAt(1); }));
         chs.forEach(function (h) { list.push(hEntry(h, 1 + cRanks.indexOf(+h.tagName.charAt(1)))); });
       });
@@ -2383,7 +2392,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     for (var _n = 1; _n <= 6; _n++) {
       (function (n) {
         out = out
-          .replace(new RegExp('^#{' + n + '}(?!#).*$', 'gm'), function (a) { return '<marker class="bold lb h' + n + '">' + a + '</marker>'; })
+          .replace(new RegExp('^#{' + n + '}' + (n === 1 ? ' ' : '(?!#)') + '.*$', 'gm'), function (a) { return '<marker class="bold lb h' + n + '">' + a + '</marker>'; })
           .replace(new RegExp('^={' + n + '}(?!=).*$', 'gm'), function (a) { return '<marker class="bold lb h' + n + '">' + a + '</marker>'; });
       })(_n);
     }
@@ -3328,8 +3337,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
         b: { en: 'Try it: select a few words on either side. The matching text lights up on the other side and scrolls into view if needed. Formatting symbols are ignored, so selecting rendered bold text finds its **source**, and a selection that stops halfway through a word still works.',
              zh: '試試看：在任一邊選取幾個字，另一邊的對應文字會亮起來，必要時自動捲過去。比對時會忽略格式符號，所以在預覽選粗體字也能找到原始碼的 **…**，選到一半的字也沒關係。' } },
       { target: '#_PHE_MM', t: { en: 'Minimap', zh: '小地圖' },
-        b: { en: 'One bar per main heading. Hover a bar to unfold its sub-headings, click to jump there, right-click to mark it in red.',
-             zh: '每條橫線是一個大標題。滑鼠移上去會展開小標題，點一下跳過去，按右鍵可以標成紅色做記號。' } },
+        b: { en: 'One bar per main heading — click to jump there, right-click to mark it in red. Hover a bar and a panel peeks in at the screen edge: move right onto it to see that section\'s sub-headings and jump to any of them.',
+             zh: '每條橫線是一個大標題，點一下跳過去，按右鍵可以標成紅色做記號。滑鼠移到橫線上，螢幕右邊會露出一個面板，往右移過去就會展開，列出這一段的小標題，點一下就能跳過去。' } },
       { target: '#_PHE_TOUR_BTN', t: { en: 'That\'s it!', zh: '介紹完畢！' },
         b: { en: 'Open this guide again any time from here.', zh: '之後隨時可以從這裡再打開這份教學。' } }
     ];
