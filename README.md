@@ -12,7 +12,10 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - **!! Important !!** For `New Comment`, you must type some text in the editor to show the preview panel before using full-screen editing mode.
 
 ## Version
-- Current version: `v2.4.0`
+- Current version: `v2.4.1`
+
+## v2.4.1 Changes
+- **Fixed the Windows installer printing garbage.** Installers built by the release workflow (on Linux) had LF-only line endings, which made `cmd.exe` lose its place in the file and try to run the embedded bookmarklet and PowerShell code as commands. The installer is now always written with CRLF line endings, and its batch logic runs first and exits before the embedded data, so `cmd.exe` never reads that data.
 
 ## v2.4.0 Changes
 **New**
@@ -137,7 +140,7 @@ Use `install-phab-editor.bat` for automatic installation on Windows. It is **not
     - Firefox
     - All
 4. Wait until installation completes, then re-open browser if needed.
-5. Open Phabricator and click the installed bookmark `✏Phab Editor v2.4.0`.
+5. Open Phabricator and click the installed bookmark `✏Phab Editor v2.4.1`.
 
 Notes:
 - The installer may close and re-open your browser to update bookmarks safely.
@@ -178,8 +181,8 @@ A push of a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflow
 2. Add a matching `## v<version>` entry to [`CHANGELOG.md`](CHANGELOG.md) (same version string as `PLUGIN_VERSION`).
 3. Tag it and push the tag, e.g.:
     ```bash
-    git tag v2.4.0
-    git push origin v2.4.0
+    git tag v2.4.1
+    git push origin v2.4.1
     ```
 4. Wait for the workflow to finish, then open the **draft** release on the [Releases page](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases), double-check the auto-filled notes, and publish it.
 
