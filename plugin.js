@@ -11,13 +11,14 @@ javascript: (function () {
   };
   var PAGE = window.location.href;
 
+  /* Theme: follows the page (light / dark background) unless the user picked
+     one with the toolbar's day / night switch (remembered in localStorage). */
   var _c = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255]);
-  var LIGHT = ((+_c[0] * 299 + +_c[1] * 587 + +_c[2] * 114) / 1000) > 155;
-  var BG = LIGHT ? '#fff' : '#1e2333', BG2 = LIGHT ? '#f8f9fa' : '#242938';
-  var TB = LIGHT ? '#1a2332' : '#161b2e', TEXT = LIGHT ? '#24292e' : '#cdd9e5';
-  var BORDER = LIGHT ? '#e1e4e8' : '#3a3f52', DVBG = LIGHT ? '#c8cdd6' : '#3e4457';
-  var MMLINE = LIGHT ? 'rgba(0,0,0,.2)' : 'rgba(255,255,255,.2)';
-  var MMHOV = LIGHT ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)';
+  var PAGE_LIGHT = ((+_c[0] * 299 + +_c[1] * 587 + +_c[2] * 114) / 1000) > 155;
+  var _savedTheme = null;
+  try { _savedTheme = localStorage.getItem('phe.theme'); } catch (e) { }
+  var LIGHT = _savedTheme === 'light' ? true : _savedTheme === 'dark' ? false : PAGE_LIGHT;
+  var BG, BG2, TB, TEXT, BORDER, DVBG, MMLINE, MMHOV, MMARROW, MMARROWHOV, TK;
   var MMACT = 'var(--phe-accent)';
 
   /* ── Design tokens ──
@@ -52,15 +53,23 @@ javascript: (function () {
       ';--phe-surface-3:' + t.surface3 + ';--phe-border:' + t.border + ';--phe-text:' + t.text +
       ';--phe-muted:' + t.muted + ';--phe-shadow:' + t.shadow + ';';
   }
-  var TK = LIGHT ? TK_LIGHT : TK_DARK;
-  /* the editor / preview panes use the same palette */
-  BG = TK.surface; BG2 = TK.surface2; TEXT = TK.text; BORDER = TK.border;
-  var MMARROW = LIGHT ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.25)';
-  var MMARROWHOV = LIGHT ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.65)';
+  function setPalette(light) {
+    LIGHT = light;
+    TK = LIGHT ? TK_LIGHT : TK_DARK;
+    /* the editor / preview panes use the same palette */
+    BG = TK.surface; BG2 = TK.surface2; TEXT = TK.text; BORDER = TK.border;
+    TB = LIGHT ? '#1a2332' : '#161b2e';
+    DVBG = LIGHT ? '#c8cdd6' : '#3e4457';
+    MMLINE = LIGHT ? 'rgba(0,0,0,.2)' : 'rgba(255,255,255,.2)';
+    MMHOV = LIGHT ? 'rgba(0,0,0,.45)' : 'rgba(255,255,255,.45)';
+    MMARROW = LIGHT ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.25)';
+    MMARROWHOV = LIGHT ? 'rgba(0,0,0,.65)' : 'rgba(255,255,255,.65)';
+  }
+  setPalette(LIGHT);
 
-  (function () {
-    var s = document.createElement('style'); s.id = '_PHE_CSS';
-    s.textContent = `
+  /* The whole stylesheet, from the current palette (rebuilt on theme switch). */
+  function buildCSS() {
+    return `
 :root{${tokenVars(TK)}
   --phe-font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC","Microsoft JhengHei",sans-serif;
   --phe-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
@@ -337,9 +346,12 @@ a.phabricator-remarkup-embed-image img{background:white;}
 ::highlight(phe-locate){background-color:rgba(${TK.accentRgb},.32);}
 #_PHE_LOCATE_LAYER{position:fixed;inset:0;pointer-events:none;z-index:9991;}
 .phe-locate-box{position:fixed;background:rgba(var(--phe-accent-rgb),.32);border-radius:2px;}
+#_PHE_THEME{width:30px;padding:0;font-size:14px;}
 `;
-    document.head.appendChild(s);
-  })();
+  }
+  var _styleEl = document.createElement('style'); _styleEl.id = '_PHE_CSS';
+  _styleEl.textContent = buildCSS();
+  document.head.appendChild(_styleEl);
 
   /* ────────────────── PHABRICATOR HELPERS ────────────────── */
   function getTA() {
@@ -2175,8 +2187,38 @@ a.phabricator-remarkup-embed-image img{background:white;}
     '<button id="_PHE_CLONE" class="ph-btn" style="display:none">Clone</button>' +
     '<div class="sep"></div>' +
     '<button id="_PHE_CANCEL" class="ph-btn cancel">✕ Cancel</button>' +
-    '<button id="_PHE_SAVE" class="ph-btn save">💾 Save</button>';
+    '<button id="_PHE_SAVE" class="ph-btn save">💾 Save</button>' +
+    '<div class="sep"></div>' +
+    '<button id="_PHE_THEME" class="ph-btn"></button>';
   document.body.appendChild(TB_EL);
+
+  /* ── Day / night switch ── */
+  var THEME_BTN = document.getElementById('_PHE_THEME');
+  function themeLabel() {
+    THEME_BTN.textContent = LIGHT ? '☀️' : '🌙';
+    THEME_BTN.title = (LIGHT ? 'Light theme' : 'Dark theme') + ' — click to switch to ' + (LIGHT ? 'dark' : 'light') +
+      '\n(right-click: follow the page again)';
+    THEME_BTN.setAttribute('aria-label', THEME_BTN.title);
+  }
+  function applyTheme(light, remember) {
+    setPalette(light);
+    _styleEl.textContent = buildCSS();
+    themeLabel();
+    if (remember !== undefined) {
+      try { if (remember) localStorage.setItem('phe.theme', light ? 'light' : 'dark'); else localStorage.removeItem('phe.theme'); } catch (e) { }
+    }
+    /* inline pane styles carry the palette too */
+    if ($.active) {
+      if ($.remarkEl) applyLeft($.remarkEl);
+      if ($.previewEl) applyRight($.previewEl);
+      applyDivider();
+      var ta = $.activeTA;
+      if (ta && $.backdrop) { var h = document.getElementById('_PHE_HL'); if (h) h.innerHTML = hlText(ta.value); }
+    }
+  }
+  themeLabel();
+  THEME_BTN.addEventListener('click', function () { applyTheme(!LIGHT, true); });
+  THEME_BTN.addEventListener('contextmenu', function (e) { e.preventDefault(); applyTheme(PAGE_LIGHT, false); });
 
   var SAVE_BTN = document.getElementById('_PHE_SAVE');
   SAVE_BTN.setAttribute('disabled', '');
@@ -3243,6 +3285,9 @@ a.phabricator-remarkup-embed-image img{background:white;}
       { target: '#_PHE_MM', t: { en: 'Minimap', zh: '小地圖' },
         b: { en: 'One bar per main heading. Hover a bar to unfold its sub-headings, click to jump there, right-click to mark it in red.',
              zh: '每條橫線是一個大標題。滑鼠移上去會展開小標題，點一下跳過去，按右鍵可以標成紅色做記號。' } },
+      { target: '#_PHE_THEME', t: { en: 'Day / night', zh: '日間 / 夜間' },
+        b: { en: 'Switch the editor between light and dark. Your choice is remembered; right-click to follow the page\'s theme again.',
+             zh: '切換編輯器的淺色 / 深色主題，會記住你的選擇；按右鍵可改回跟隨頁面的主題。' } },
       { target: '#_PHE_TOUR_BTN', t: { en: 'That\'s it!', zh: '介紹完畢！' },
         b: { en: 'Open this guide again any time from here.', zh: '之後隨時可以從這裡再打開這份教學。' } }
     ];
