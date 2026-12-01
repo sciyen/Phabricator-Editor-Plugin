@@ -128,8 +128,8 @@ a.phabricator-remarkup-embed-image img{background:white;}
 .phe-offscreen{position:fixed!important;top:200vh!important;}
 #_PHE_MM{
   position:fixed;z-index:999998;display:none;
-  flex-direction:column;align-items:center;
-  gap:7px;width:28px;
+  flex-direction:column;align-items:flex-end;
+  gap:7px;width:36px;
 }
 #_PHE_MM.visible{display:flex;}
 .phe-mm-arrow{
@@ -154,11 +154,22 @@ a.phabricator-remarkup-embed-image img{background:white;}
   transition:transform .18s ease,background-color .15s;
 }
 .phe-mm-item:hover{transform:scaleX(1.5) scaleY(1.6);background:${MMHOV};background-clip:content-box;}
+/* One length per heading level, all right-aligned */
 .phe-mm-item.h1{width:28px;}
-.phe-mm-item.h2{width:20px;}
-.phe-mm-item.h3,.phe-mm-item.h4,.phe-mm-item.h5,.phe-mm-item.h6{width:13px;}
-.phe-mm-item.active{background:${MMACT};background-clip:content-box;}
-.phe-mm-item.active:hover{background:${MMACT};background-clip:content-box;}
+.phe-mm-item.h2{width:23px;}
+.phe-mm-item.h3{width:18px;}
+.phe-mm-item.h4{width:14px;}
+.phe-mm-item.h5{width:10px;}
+.phe-mm-item.h6{width:7px;}
+.phe-mm-item.active,
+.phe-mm-node:not(.open)>.phe-mm-item.has-active{background:${MMACT};background-clip:content-box;}
+.phe-mm-item.active:hover,
+.phe-mm-node:not(.open)>.phe-mm-item.has-active:hover{background:${MMACT};background-clip:content-box;}
+/* Collapsible sub-heading groups: a node is its button plus its children */
+.phe-mm-node,.phe-mm-kids{display:flex;flex-direction:column;align-items:flex-end;}
+.phe-mm-kids{display:none;transition:max-height .25s ease,opacity .2s ease;}
+.phe-mm-node.open>.phe-mm-kids,.phe-mm-kids.phe-anim{display:flex;}
+.phe-mm-kids.phe-anim{overflow:hidden;}
 .phe-mm-item.marked{background:#e74c3c;background-clip:content-box;}
 .phe-mm-item.marked:hover{background:#c0392b;background-clip:content-box;}
 .phe-mm-item.comment{width:20px;}
@@ -169,23 +180,6 @@ a.phabricator-remarkup-embed-image img{background:white;}
   white-space:nowrap;opacity:0;transition:opacity .15s;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 }
-#_PHE_MM_HIER{
-  position:fixed;z-index:9999998;pointer-events:auto;
-  background:${LIGHT ? 'rgba(232,234,242,.97)' : 'rgba(18,23,42,.97)'};border:1px solid ${LIGHT ? 'rgba(0,0,0,.13)' : 'rgba(255,255,255,.16)'};border-radius:6px;
-  padding:4px 0;font-size:11.5px;color:${MMTIPCOL};
-  max-width:220px;max-height:260px;overflow-y:auto;
-  opacity:0;transform:translateY(-50%) translateX(calc(100% + 70px));
-  transition:transform .38s cubic-bezier(.25,.46,.45,.94),opacity .28s;
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-}
-#_PHE_MM_HIER::-webkit-scrollbar{width:4px;}
-#_PHE_MM_HIER::-webkit-scrollbar-track{background:transparent;}
-#_PHE_MM_HIER::-webkit-scrollbar-thumb{background:rgba(255,255,255,.25);border-radius:2px;}
-#_PHE_MM_HIER::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.45);}
-.mm-hier-item{padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.6;}
-.mm-hier-item.lv-root{font-weight:600;}
-.mm-hier-item.clickable{cursor:pointer;}
-.mm-hier-item.clickable:hover{background:${LIGHT ? 'rgba(0,0,0,.09)' : 'rgba(255,255,255,.16)'};border-radius:3px;box-shadow:inset 2px 0 0 #3498db;}
 #_PHE_HLBTN{
   position:fixed;z-index:9999999;display:none;
   width:24px;height:24px;border-radius:4px;
@@ -605,17 +599,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
      ════════════════════════════════════════════════════════════ */
   var MM = document.createElement('div'); MM.id = '_PHE_MM';
   var MM_TIP = document.createElement('div'); MM_TIP.id = '_PHE_MM_TIP';
-  var MM_HIER = document.createElement('div'); MM_HIER.id = '_PHE_MM_HIER';
   document.body.appendChild(MM_TIP);
-  document.body.appendChild(MM_HIER);
-  MM_HIER.addEventListener('mouseenter', function () { _hierOpen(); });
-  MM_HIER.addEventListener('mouseleave', function () { _hierSchedHide(); });
-  MM_HIER.addEventListener('wheel', function (e) {
-    var atTop = MM_HIER.scrollTop === 0;
-    var atBottom = MM_HIER.scrollTop + MM_HIER.clientHeight >= MM_HIER.scrollHeight - 1;
-    if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom)) e.preventDefault();
-    e.stopPropagation();
-  }, { passive: false });
 
   (function () {
     var ns = 'http://www.w3.org/2000/svg';
@@ -632,126 +616,151 @@ a.phabricator-remarkup-embed-image img{background:white;}
     MM.appendChild(MM._up); MM.appendChild(MM._lines); MM.appendChild(MM._dn);
     document.body.appendChild(MM);
   })();
-  MM.addEventListener('mouseleave', function () { _hierSchedHide(); });
+  /* Leaving the minimap folds every open group back up. */
+  MM.addEventListener('mouseleave', function () {
+    Array.prototype.forEach.call(MM._lines.querySelectorAll('.phe-mm-node.open'), function (el) {
+      var node = el._pheNode; if (!node) return;
+      clearTimeout(node.t);
+      node.t = setTimeout(function () { mmSetOpen(node, false); }, MM_COLLAPSE_MS);
+    });
+  });
 
   var _mmItems = [], _mmHeadings = [], _mmRebuildTimer = null, _mmMO = null;
-  var _hierTimer = null, _hierItem = null, _hierState = 'hidden';
+  /* Keys of expanded groups, so a rebuild (e.g. preview re-render) keeps them open. */
+  var _mmOpenKeys = Object.create(null);
+  var MM_EXPAND_MS = 1000, MM_COLLAPSE_MS = 250, MM_ANIM_MS = 260;
 
-  /* ── Position: fixed right=12px, vertically centered ── */
+  /* ── Position: fixed right=12px, vertically centered.  While a group is
+     expanded the top edge is pinned instead, so children unfold downwards. ── */
   function positionMinimap() {
     MM.style.right = '12px';
+    if (MM._pinned) return;
     MM.style.top = '50vh';
     MM.style.transform = 'translateY(-50%)';
+  }
+  /* Pin the current top edge; `extra` is the height about to be added, used
+     to nudge the minimap up just enough to keep the unfolded list on screen. */
+  function pinMinimap(extra) {
+    var r = MM.getBoundingClientRect();
+    var top = Math.min(r.top, window.innerHeight - 8 - r.height - (extra || 0));
+    MM.style.transform = 'none';
+    MM.style.top = Math.max(8, top) + 'px';
+    MM._pinned = true;
+  }
+  function unpinMinimap() {
+    if (!MM._pinned || MM._lines.querySelector('.phe-mm-node.open')) return;
+    MM._pinned = false;
+    positionMinimap();
   }
 
   /* Truncate to N chars with ellipsis */
   function truncTip(s, n) { s = (s || '').trim(); return s.length > n ? s.substring(0, n) + '…' : s; }
 
-  function _hierHide() {
-    clearTimeout(_hierTimer);
-    if (_hierState === 'hidden') return;
-    _hierState = 'hidden';
-    var R = parseFloat(MM_HIER.style.right) || 100;
-    var W = MM_HIER.offsetWidth || 220;
-    MM_HIER.style.transform = 'translateY(-50%) translateX(' + (R + W) + 'px)';
-    MM_HIER.style.opacity = '0';
-    _hierItem = null;
+  /* Heading text as the reader sees it: strip remarkup syntax from a source
+     heading (**bold**, //italic//, `mono`, ##mono##, [[target|text]], …). */
+  function plainHeading(s) {
+    s = (s || '')
+      .replace(/\[\[\s*[^|\]]*\|\s*([^\]]*?)\s*\]\]/g, '$1')
+      .replace(/\[\[\s*([^\]]*?)\s*\]\]/g, '$1')
+      .replace(/\[([^\[\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\{(?:[A-Z]\d+|icon\b)[^{}]*\}/g, '');
+    var prev;
+    do {
+      prev = s;
+      s = s.replace(/(\*\*|__|~~|!!|##|`)(.+?)\1/g, '$2')
+        .replace(/(^|[^:])\/\/(.+?)\/\//g, '$1$2');
+    } while (s !== prev);
+    return s.replace(/\s+/g, ' ').trim();
   }
+  function headingText(h) { return (h.textContent || '').split('\n')[0].trim(); }
 
-  function _hierOpen() {
-    clearTimeout(_hierTimer);
-    if (_hierState === 'hidden' || !_hierItem) return;
-    _hierState = 'open';
-    MM_HIER.style.transform = 'translateY(-50%) translateX(0)';
-  }
-
-  function _hierSchedHide() {
-    clearTimeout(_hierTimer);
-    _hierTimer = setTimeout(_hierHide, 400);
-  }
-
-  function _hierBuildContent(item) {
-    var headings = [];
-    var eqRe = /^(={1,6})\s*(.*?)\s*=*\s*$/;
-    var inEditMode = $.active && !!$.previewEl;
-
-    if (item._pheRemarkupEl) {
-      Array.from(item._pheRemarkupEl.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach(function (h) {
-        headings.push({ level: parseInt(h.tagName.charAt(1)), label: (h.textContent || '').split('\n')[0].trim(), el: h });
-      });
-    } else if (item._pheHierEl && item._pheHierEl.tagName && /^H[1-6]$/.test(item._pheHierEl.tagName)) {
-      var hEl = item._pheHierEl;
-      var level = parseInt(hEl.tagName.charAt(1));
-      var parent = hEl.parentElement;
-      if (parent) {
-        var allH = Array.from(parent.querySelectorAll('h1,h2,h3,h4,h5,h6'));
-        var idx = allH.indexOf(hEl);
-        for (var i = idx + 1; i < allH.length; i++) {
-          var sl = parseInt(allH[i].tagName.charAt(1));
-          if (sl <= level) break;
-          headings.push({ level: sl, label: (allH[i].textContent || '').split('\n')[0].trim(), el: allH[i] });
-        }
-      }
-    } else if (item._pheTaLineIdx !== undefined && $.active && $.activeTA) {
-      var lines = $.activeTA.value.split('\n');
-      var level = item._pheLevel;
-      for (var i = item._pheTaLineIdx + 1; i < lines.length; i++) {
-        var m = eqRe.exec(lines[i]);
-        if (!m) continue;
-        var sl = m[1].length;
-        if (sl <= level) break;
-        var slabel = m[2].trim();
-        if (slabel) headings.push({ level: sl, label: slabel, el: null });
-      }
-    }
-
-    if (!headings.length) return false;
-
-    var minL = Math.min.apply(null, headings.map(function (h) { return h.level; }));
-    MM_HIER.innerHTML = '';
-    headings.forEach(function (h) {
-      var indent = (h.level - minL) * 12;
-      var div = document.createElement('div');
-      div.className = 'mm-hier-item' + (h.level === minL ? ' lv-root' : '') + (h.el ? ' clickable' : '');
-      div.style.paddingLeft = (8 + indent) + 'px';
-      div.textContent = h.label || '';
-      if (h.el) {
-        div.addEventListener('click', (function (el) { return function (e) {
-          e.stopPropagation();
-          if (inEditMode && $.previewEl) {
-            var t = pvContentTop(el);
-            if (t != null) $.previewEl.scrollTo({ top: Math.max(0, t - 20), behavior: 'smooth' });
-          } else {
-            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }
-        }; })(h.el));
-      }
-      MM_HIER.appendChild(div);
+  /* Build the minimap from a document-ordered list of entries
+     { level, cls, label, top(), scroll() }.  Each entry owns the entries that
+     follow it with a deeper level; only top-level entries are shown until a
+     group is expanded by hovering its button. */
+  function mmBuild(list) {
+    var roots = [], stack = [];
+    list.forEach(function (en) {
+      var node = { en: en, kids: [], parent: null };
+      while (stack.length && stack[stack.length - 1].en.level >= en.level) stack.pop();
+      node.parent = stack.length ? stack[stack.length - 1] : null;
+      (node.parent ? node.parent.kids : roots).push(node);
+      stack.push(node);
     });
-    return true;
+    var keep = Object.create(null);
+    (function render(nodes, into, prefix) {
+      nodes.forEach(function (node, i) {
+        var en = node.en;
+        node.key = prefix + en.level + ':' + en.label + '#' + i;
+        var el = document.createElement('div'); el.className = 'phe-mm-node';
+        var item = mkMmItem(en.cls, en.label, en.scroll);
+        el.appendChild(item); into.appendChild(el);
+        node.el = el; node.item = item; el._pheNode = node; item._pheNode = node;
+        /* pre-order keeps _mmItems / _mmHeadings in document order */
+        _mmItems.push(item); _mmHeadings.push(en);
+        if (!node.kids.length) return;
+        node.kidsEl = document.createElement('div'); node.kidsEl.className = 'phe-mm-kids';
+        el.appendChild(node.kidsEl);
+        render(node.kids, node.kidsEl, node.key + '/');
+        wireMmExpand(node);
+        if (_mmOpenKeys[node.key]) { el.classList.add('open'); keep[node.key] = true; }
+      });
+    })(roots, MM._lines, '');
+    _mmOpenKeys = keep;
+    unpinMinimap();
   }
 
-  function _hierPeek(item) {
-    clearTimeout(_hierTimer);
-    /* If same item and panel already visible, just cancel the pending hide timer */
-    if (_hierItem === item && _hierState !== 'hidden') return;
-    if (_hierItem !== item) {
-      if (!_hierBuildContent(item)) return;
-      _hierItem = item;
+  /* Hover a button for MM_EXPAND_MS to unfold its sub-headings; leave the
+     group (button + children) to fold it again. */
+  function wireMmExpand(node) {
+    var el = node.el;
+    node.item.addEventListener('mouseenter', function () {
+      clearTimeout(node.t);
+      if (el.classList.contains('open')) return;
+      node.t = setTimeout(function () { mmSetOpen(node, true); }, MM_EXPAND_MS);
+    });
+    node.item.addEventListener('mouseleave', function () {
+      if (!el.classList.contains('open')) clearTimeout(node.t);
+    });
+    el.addEventListener('mouseenter', function () {
+      if (el.classList.contains('open')) clearTimeout(node.t);
+    });
+    el.addEventListener('mouseleave', function () {
+      clearTimeout(node.t);
+      if (el.classList.contains('open')) node.t = setTimeout(function () { mmSetOpen(node, false); }, MM_COLLAPSE_MS);
+    });
+  }
+
+  function mmSetOpen(node, open) {
+    var el = node.el, kids = node.kidsEl;
+    if (!kids || !el.isConnected || el.classList.contains('open') === open) return;
+    clearTimeout(node.t); clearTimeout(node.animT);
+    kids.classList.add('phe-anim');
+    if (open) {
+      kids.style.maxHeight = '0px'; kids.style.opacity = '0';
+      var h = kids.scrollHeight;
+      pinMinimap(h);
+      el.classList.add('open'); _mmOpenKeys[node.key] = true;
+      void kids.offsetHeight;
+      kids.style.maxHeight = h + 'px'; kids.style.opacity = '1';
+    } else {
+      kids.style.maxHeight = kids.scrollHeight + 'px'; kids.style.opacity = '1';
+      el.classList.remove('open'); delete _mmOpenKeys[node.key];
+      void kids.offsetHeight;
+      kids.style.maxHeight = '0px'; kids.style.opacity = '0';
     }
-    _hierState = 'peek';
-    var mmRect = MM.getBoundingClientRect();
-    var r = item.getBoundingClientRect();
-    var R = window.innerWidth - mmRect.left + 8;
-    MM_HIER.style.right = R + 'px';
-    MM_HIER.style.top = (r.top + r.height / 2) + 'px';
-    /* Show ~14px sliver instantly (no transition) so cursor can reach it */
-    var W = MM_HIER.offsetWidth || 220;
-    MM_HIER.style.transition = 'none';
-    MM_HIER.style.opacity = '1';
-    MM_HIER.style.transform = 'translateY(-50%) translateX(' + (R + W - 8) + 'px)';
-    void MM_HIER.offsetWidth;
-    MM_HIER.style.transition = '';
+    node.animT = setTimeout(function () {
+      kids.classList.remove('phe-anim');
+      kids.style.maxHeight = ''; kids.style.opacity = '';
+      if (!open) {
+        /* nested groups fold together with their parent */
+        Array.prototype.forEach.call(kids.querySelectorAll('.phe-mm-node.open'), function (d) {
+          d.classList.remove('open');
+          if (d._pheNode) { clearTimeout(d._pheNode.t); delete _mmOpenKeys[d._pheNode.key]; }
+        });
+        unpinMinimap();
+      }
+    }, MM_ANIM_MS);
   }
 
   /* Shared minimap item builder: attaches hover tooltip + right-click mark toggle */
@@ -765,7 +774,6 @@ a.phabricator-remarkup-embed-image img{background:white;}
       MM_TIP.style.right = (window.innerWidth - r.left + 8) + 'px';
       MM_TIP.style.transform = 'translateY(-50%)';
       MM_TIP.style.opacity = '1';
-      _hierPeek(item);
     });
     item.addEventListener('mouseleave', function () {
       MM_TIP.style.opacity = '0';
@@ -872,70 +880,64 @@ a.phabricator-remarkup-embed-image img{background:white;}
 
   function rebuildMinimap() {
     MM._lines.innerHTML = ''; _mmItems = []; _mmHeadings = [];
+    var list = [];
     if ($.active && $.previewEl) {
       /* Edit mode: source `=` headings in order, paired with rendered headings */
       var pvIdx = 0;
       matchHeadings().forEach(function (en) {
         var idx = en.h ? pvIdx++ : -1;
-        var item = mkMmItem('h' + en.level, en.label, function () {
-          var t = entryPreviewTop(en, idx);
-          if (t == null) return;
-          $.previewEl.scrollTo({ top: Math.max(0, t - 20), behavior: 'smooth' });
+        list.push({
+          level: en.level, cls: 'h' + en.level,
+          label: en.h ? headingText(en.h) : plainHeading(en.label),
+          top: function () { return entryPreviewTop(en, idx); },
+          scroll: function () {
+            var t = entryPreviewTop(en, idx);
+            if (t == null) return;
+            $.previewEl.scrollTo({ top: Math.max(0, t - 20), behavior: 'smooth' });
+          }
         });
-        item._pheHierEl = en.h;
-        if (!en.h) { item._pheLevel = en.level; item._pheTaLineIdx = en.li; }
-        MM._lines.appendChild(item);
-        _mmItems.push(item);
-        _mmHeadings.push({ top: function () { return entryPreviewTop(en, idx); } });
       });
     } else {
-      /* Page mode: headings from description + comments from timeline */
+      /* Page mode: description headings, then each comment with its headings
+         nested under it (comments use level 0 so they are always top-level). */
+      var absTop = function (el) { return el.getBoundingClientRect().top + window.scrollY; };
+      var hEntry = function (h) {
+        var lv = +h.tagName.charAt(1);
+        return {
+          level: lv, cls: 'h' + lv, label: headingText(h),
+          top: function () { return absTop(h); },
+          scroll: function () { h.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        };
+      };
       var descEl = document.querySelector('.phui-property-list-section .phabricator-remarkup, .phui-document-view .phabricator-remarkup');
-      if (descEl) {
-        var dhs = Array.from(descEl.querySelectorAll('h1,h2,h3,h4,h5,h6'));
-        dhs.forEach(function (h) {
-          var label = (h.textContent || '').split('\n')[0];
-          var item = mkMmItem(h.tagName.toLowerCase(), label, function () {
-            h.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
-          item._pheHierEl = h;
-          MM._lines.appendChild(item);
-          _mmItems.push(item); _mmHeadings.push(h);
-        });
-      }
-      /* Comments from timeline */
-      var events = Array.from(document.querySelectorAll('.phui-timeline-event-view'));
-      events.forEach(function (ev) {
+      if (descEl) Array.from(descEl.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach(function (h) { list.push(hEntry(h)); });
+      Array.from(document.querySelectorAll('.phui-timeline-event-view')).forEach(function (ev) {
         var remarkup = ev.querySelector('.phui-timeline-core-content .phabricator-remarkup');
         if (!remarkup) return;
-        var firstLine = (remarkup.textContent || '').trim().split('\n')[0];
-        var block = ev;
-        var item = mkMmItem('comment', firstLine, function () {
-          block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        list.push({
+          level: 0, cls: 'comment', label: (remarkup.innerText || remarkup.textContent || '').trim().split('\n')[0],
+          top: function () { return absTop(ev); },
+          scroll: function () { ev.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
         });
-        item._pheHierEl = block;
-        item._pheRemarkupEl = remarkup;
-        MM._lines.appendChild(item);
-        _mmItems.push(item); _mmHeadings.push(block);
+        Array.from(remarkup.querySelectorAll('h1,h2,h3,h4,h5,h6')).forEach(function (h) { list.push(hEntry(h)); });
       });
     }
+    mmBuild(list);
     updateMinimapActive();
   }
 
+  /* Highlight the section being read; when its button is folded away, its
+     nearest visible ancestor shows the highlight instead. */
   function updateMinimapActive() {
     if (!_mmHeadings.length) return;
     var active = 0;
-    if ($.active && $.previewEl) {
-      var st = $.previewEl.scrollTop + 60;
-      _mmHeadings.forEach(function (h, i) { var t = h.top(); if (t != null && t <= st) active = i; });
-    } else {
-      var st = window.scrollY + 60;
-      _mmHeadings.forEach(function (h, i) {
-        var top = h.getBoundingClientRect().top + window.scrollY;
-        if (top <= st) active = i;
-      });
-    }
-    _mmItems.forEach(function (it, i) { it.classList.toggle('active', i === active); });
+    var st = ($.active && $.previewEl) ? $.previewEl.scrollTop + 60 : window.scrollY + 60;
+    _mmHeadings.forEach(function (en, i) { var t = en.top(); if (t != null && t <= st) active = i; });
+    _mmItems.forEach(function (it, i) {
+      it.classList.toggle('active', i === active);
+      it.classList.remove('has-active');
+    });
+    for (var n = _mmItems[active]._pheNode.parent; n; n = n.parent) n.item.classList.add('has-active');
   }
 
   function schedRebuild(d) { clearTimeout(_mmRebuildTimer); _mmRebuildTimer = setTimeout(rebuildMinimap, d || 400); }
@@ -979,6 +981,7 @@ a.phabricator-remarkup-embed-image img{background:white;}
     MM_TIP.style.opacity = '0';
     MM._lines.innerHTML = '';
     _mmItems = []; _mmHeadings = [];
+    _mmOpenKeys = Object.create(null); MM._pinned = false; positionMinimap();
     if ($.previewEl) $.previewEl.removeEventListener('scroll', updateMinimapActive);
     window.removeEventListener('scroll', updateMinimapActive);
     if (_mmMO) { _mmMO.disconnect(); _mmMO = null; }

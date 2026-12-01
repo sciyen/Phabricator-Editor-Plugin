@@ -85,9 +85,11 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - A vertical **minimap** is displayed on the right side of the screen.
 - **Page mode** (non-edit mode): shows headings (h1–h6) from the description and comments with actual content from the timeline.
 - **Edit mode**: shows all headings (h1–h6), read from the editor's `=` syntax in document order (falls back to the rendered preview for anything not matched).
-- Hover over a minimap item to see a **tooltip** (first line of content, truncated at 20 characters with "…") and, if it has sub-headings, a **hierarchy panel** listing them — click any sub-heading to jump straight to it.
+- Each heading level has its own button length (h1 longest → h6 shortest), all aligned to the right edge.
+- Only top-level items are shown at first. **Hover a button for 1 second** to unfold its sub-headings downward as smaller buttons (nested levels unfold the same way); move the mouse away and they fold back up. In page mode, a comment unfolds into the headings inside it.
+- Hover over a minimap item to see a **tooltip** with its plain text (remarkup syntax such as `**bold**`, `` `mono` `` or `[[link|text]]` is stripped), truncated at 20 characters with "…".
 - Click a minimap item to **smooth-scroll** to the corresponding position.
-- The **current scroll position** highlights the corresponding minimap item.
+- The **current scroll position** highlights the corresponding minimap item; when that item is folded away, its visible parent is highlighted instead.
 - Right-click any minimap item to **toggle a red mark**, useful for flagging important sections.
 - Up/Down arrows for quick scroll-to-top / scroll-to-bottom.
 
