@@ -104,7 +104,11 @@ function Close-Browser($procName, $displayName) {
     if ($procs) {
         Write-Host "  正在關閉 $displayName..." -ForegroundColor Cyan
         Stop-Process -Name $procName -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
+        # Child processes can take several seconds to exit after a force-close.
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Get-Process -Name $procName -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+        }
         $still = Get-Process -Name $procName -ErrorAction SilentlyContinue
         if ($still) {
             Write-Host "  警告：無法完全關閉 $displayName" -ForegroundColor Yellow
@@ -221,6 +225,18 @@ function Install-Chromium($bName, $bPath) {
         Write-Host "  [$bName] 需要 Python，請先安裝 Python" -ForegroundColor Yellow
         return
     }
+    # Chrome 13x+ keeps bookmarks in an encrypted file (EncryptedBookmarks2)
+    # and regenerates the plaintext Bookmarks file from it, discarding edits.
+    # Only trust the plaintext file if Chrome kept it up to date.
+    $profDir = Split-Path $bPath -Parent
+    $encFiles = @(Get-ChildItem $profDir -File -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Name -match '^EncryptedBookmarks\d*(\.bak)?$' })
+    $encMain = $encFiles | Where-Object { $_.Name -notlike '*.bak' } |
+               Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($encMain -and $encMain.LastWriteTime -gt (Get-Item $bPath).LastWriteTime.AddMinutes(1)) {
+        Write-Host "  [$bName] 書籤已加密且明文書籤檔不是最新，無法自動安裝；請改用 install.html 拖曳安裝" -ForegroundColor Yellow
+        return
+    }
     $tmp = [IO.Path]::GetTempFileName() + ".py"
     [IO.File]::WriteAllLines($tmp, $chromePyLines, [Text.UTF8Encoding]::new($false))
     $tmpUrl = [IO.Path]::GetTempFileName()
@@ -236,6 +252,12 @@ function Install-Chromium($bName, $bPath) {
     } elseif ("$result" -match "^OK:(\d+):([^:]*):(.+)$") {
         $id = $matches[1]; $oldCs = $matches[2]; $newCs = $matches[3]
         $csMatch = if ($oldCs -eq "") { "（新建）" } elseif ($oldCs -ne $newCs) { "checksum 已更新" } else { "checksum 未變" }
+        # Move the encrypted store aside so Chrome loads the edited plaintext
+        # file and re-encrypts it. Renamed, not deleted, as a backup.
+        foreach ($e in $encFiles) {
+            Move-Item $e.FullName "$($e.FullName).phe-backup" -Force
+        }
+        if ($encFiles.Count) { $csMatch += "，已重設加密書籤檔" }
         Write-Host "  [$bName] 安裝成功 (ID=$id，$csMatch)" -ForegroundColor Green
     } else {
         Write-Host "  [$bName] 失敗：$result" -ForegroundColor Red
