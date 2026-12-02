@@ -13,7 +13,7 @@ rem  3. 雙擊執行（瀏覽器會自動強制關閉再重開）
 rem ================================================================
 
 rem ▼ 修改書籤名稱 ▼
-set "BM_NAME=✏Phab Editor"
+set "BM_NAME=✏PhabEditor"
 rem ▲ 修改書籤名稱 ▲
 
 rem The batch logic comes first and ends with "exit /b", so cmd never

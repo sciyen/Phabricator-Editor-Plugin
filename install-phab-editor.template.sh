@@ -16,7 +16,7 @@
 set -u
 
 BM_NAME='__PHE_NAME__'
-BM_PREFIX='✏Phab Editor'
+BM_PREFIX='✏Phab'
 
 # Everything runs from main(), called on the last line, so a partially
 # downloaded script (curl | bash) never runs half its commands.
