@@ -1,6 +1,6 @@
 javascript: (function () {
   'use strict';
-  var PLUGIN_VERSION = 'v2.5.0';
+  var PLUGIN_VERSION = 'v2.6.0';
   if (document.getElementById('_PHE_TB')) { alert('Already active!'); return; }
 
   var $ = {
@@ -3437,15 +3437,239 @@ html.phe-theme-anim,html.phe-theme-anim *,html.phe-theme-anim *::before,html.phe
     }
   })();
 
+  /* ────────────────── PASTE WITH FORMATTING ──────────────────
+     Text copied from a web page, Word, Google Docs, Outlook, Excel or a
+     Phabricator page reaches the clipboard as HTML as well as plain text.
+     The browser would paste only the plain text, losing headings, bold /
+     italic / underline / strikethrough, lists, links, tables, quotes and
+     code, so the HTML is converted to the matching Remarkup instead.
+     Plain text is still pasted with Ctrl+Shift+V (Cmd+Shift+V), when the
+     HTML is all monospace (code copied from an editor such as VS Code),
+     when it carries no formatting, and in table-editor cells. */
+  function htmlToRemarkup(html) {
+    var doc = new DOMParser().parseFromString(html, 'text/html'), body = doc.body;
+    if (!body || !/\S/.test(body.textContent || '')) return null; /* e.g. an image only */
+    /* Private-use stand-ins that tidy() leaves alone, restored at the end:
+       newline / space / tab inside code blocks and indentation, a line break
+       between line-like blocks (div, list item, Word list paragraph) and an
+       intentionally empty line. */
+    var P_NL = '', P_SP = '', LB = '', P_TAB = '', EMPTY = '';
+    var BB = '\n\n', IND = P_SP + P_SP;
+    var BLOCK_TAGS = 'address,article,aside,blockquote,center,dd,details,div,dl,dt,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,summary,table,tbody,td,tfoot,th,thead,tr,ul';
+    var BLOCK = new RegExp('^(' + BLOCK_TAGS.toUpperCase().replace(/,/g, '|') + ')$');
+    var SKIP = /^(SCRIPT|STYLE|HEAD|TITLE|META|LINK|TEMPLATE|NOSCRIPT|BUTTON|SELECT|TEXTAREA|SVG|CANVAS|IFRAME|OBJECT|AUDIO|VIDEO)$/;
+    var CODE_TAG = /^(PRE|CODE|TT|KBD|SAMP)$/;
+    var MONO = /monospace|consolas|courier|menlo|monaco|source code|cascadia|fira code|jetbrains/i;
+
+    function tagOf(el) { return (el.tagName || '').toUpperCase(); }
+    function css(el, p) { return ((el.style && el.style.getPropertyValue(p)) || '').toLowerCase().trim(); }
+    function ext(ctx, o) { var c = {}, k; for (k in ctx) c[k] = ctx[k]; for (k in o) c[k] = o[k]; return c; }
+    function protect(t) { return t.replace(/\n/g, P_NL).replace(/ /g, P_SP).replace(/\t/g, P_TAB); }
+    /* Collapse whitespace the way HTML renders it; LB / newline runs become
+       one line break, or a blank line when two real newlines are in the run. */
+    function tidy(s) {
+      return s.replace(/[ \t]+/g, ' ')
+        .replace(/ ?([\n]+) ?/g, function (m, br) { return br.replace(//g, '').length >= 2 ? '\n\n' : '\n'; })
+        .replace(/\*\*\*\*|\/\/\/\/|____|~~~~|!!!!/g, '') /* **a****b** → **ab** */
+        .replace(/^[ \n]+|[ \n]+$/g, '');
+    }
+    function oneLine(s) { return s.replace(/\s*\n\s*/g, ' ').trim(); }
+    /* Put a marker around each line, keeping surrounding spaces outside it
+       (`** a **` would not render). */
+    function wrap(s, m) {
+      return s.split('\n').map(function (l) {
+        var x = /^(\s*)([\s\S]*?)(\s*)$/.exec(l);
+        return x[2] ? x[1] + m + x[2] + m + x[3] : l;
+      }).join('\n');
+    }
+    /* Formatting an element turns on (by tag or inline style), skipping what
+       an ancestor already turned on. */
+    function formats(el, ctx) {
+      var t = tagOf(el), c = ext(ctx, {}), mk = [];
+      if (c.code) return { c: c, mk: mk };
+      if (CODE_TAG.test(t) || MONO.test(css(el, 'font-family'))) { c.code = true; return { c: c, mk: ['`'] }; }
+      var fw = css(el, 'font-weight'), fs = css(el, 'font-style'), cls = el.getAttribute('class') || '',
+        deco = css(el, 'text-decoration') + ' ' + css(el, 'text-decoration-line');
+      function on(flag, yes, m) { if (yes && !c[flag]) { c[flag] = true; mk.push(m); } }
+      /* Google Docs wraps everything in <b style="font-weight:normal"> */
+      on('b', /^(bold|bolder|[6-9]00)$/.test(fw) || (/^(B|STRONG)$/.test(t) && !/^(normal|lighter|[1-5]00)$/.test(fw)), '**');
+      on('i', /^(italic|oblique)/.test(fs) || (/^(I|EM|CITE|VAR|DFN)$/.test(t) && fs !== 'normal'), '//');
+      on('u', !c.link && (/underline/.test(deco) || /^(U|INS)$/.test(t)), '__');
+      on('s', /line-through/.test(deco) || /^(S|STRIKE|DEL)$/.test(t), '~~');
+      on('m', t === 'MARK' || /(^|\s)remarkup-highlight(\s|$)/.test(cls), '!!');
+      return { c: c, mk: mk };
+    }
+    function kids(el, ctx) {
+      var s = '';
+      for (var n = el.firstChild; n; n = n.nextSibling) s += conv(n, ctx);
+      return s;
+    }
+    function conv(node, ctx) {
+      if (node.nodeType === 3) return node.nodeValue.replace(/\s+/g, ' ');
+      if (node.nodeType !== 1) return '';
+      var el = node, tag = tagOf(el), st = el.getAttribute('style') || '', cls = el.getAttribute('class') || '';
+      if (SKIP.test(tag) || css(el, 'display') === 'none' || /mso-list\s*:\s*ignore/i.test(st)) return '';
+      /* Phabricator's rendered {icon …}, e.g. the preview's checkboxes */
+      var icon = /(^|\s)phui-icon-view(\s|$)/.test(cls) && /(?:^|\s)fa-([\w-]+)/.exec(cls);
+      if (icon) return '{icon ' + icon[1] + '}';
+      switch (tag) {
+        case 'BR': return '\n';
+        case 'HR': return ctx.cell ? '' : BB + '---' + BB;
+        case 'IMG': return img(el, ctx);
+        case 'PRE': return pre(el, ctx);
+        case 'UL': case 'OL': return list(el, ctx);
+        case 'TABLE': return table(el, ctx);
+        case 'BLOCKQUOTE': return quote(el, ctx);
+        case 'A': if (!ctx.link) return link(el, ctx); break;
+      }
+      if (/^H[1-6]$/.test(tag)) {
+        var h = oneLine(tidy(kids(el, ext(ctx, { b: true }))));
+        if (!h || ctx.cell || ctx.list) return h;
+        var eq = new Array(+tag[1] + 1).join('=');
+        return BB + eq + ' ' + h + ' ' + eq + BB;
+      }
+      /* Word list paragraph: <p style="mso-list:l0 level2 lfo1"><span style="mso-list:Ignore">1.</span>… */
+      var ml = tag === 'P' && /mso-list\s*:\s*l\d+\s+level(\d+)/i.exec(st);
+      if (ml) return wordItem(el, ctx, +ml[1]);
+      var inner;
+      if (el.querySelector(BLOCK_TAGS)) inner = kids(el, ctx); /* formatting can't span blocks */
+      else {
+        var f = formats(el, ctx);
+        inner = kids(el, f.c);
+        for (var k = 0; k < f.mk.length; k++) inner = wrap(inner, f.mk[k] === '`' && inner.indexOf('`') >= 0 ? '##' : f.mk[k]);
+      }
+      if (!BLOCK.test(tag)) return inner;
+      if (/\n/.test(inner) && !/\S/.test(inner)) return LB + EMPTY + LB; /* <div><br></div>: an empty line */
+      return tag === 'P' ? BB + inner + BB : LB + inner + LB;
+    }
+    function img(el, ctx) {
+      var src = (el.getAttribute('src') || '').trim(), alt = (el.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+      if (ctx.link) return alt;
+      if (!/^https?:/i.test(src)) return ''; /* data: / file: / cid: images can't be linked */
+      return '[[ ' + src + ' | ' + (alt || 'image') + ' ]]';
+    }
+    function pre(el, ctx) {
+      var c = el.cloneNode(true);
+      Array.prototype.forEach.call(c.querySelectorAll('br'), function (b) { b.parentNode.replaceChild(doc.createTextNode('\n'), b); });
+      var t = (c.textContent || '').replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
+      if (!t) return '';
+      if (ctx.cell) return t;
+      return BB + '```' + P_NL + protect(t) + P_NL + '```' + BB;
+    }
+    function link(el, ctx) {
+      var text = oneLine(tidy(kids(el, ext(ctx, { link: true }))));
+      var href = (el.getAttribute('href') || '').trim(), url;
+      if (!href || /^(#|javascript:)/i.test(href)) return text;
+      try { url = new URL(href, location.href); } catch (err) { return text; }
+      if (/^(file|data|blob):$/.test(url.protocol)) return text;
+      var same = url.origin === location.origin;
+      var target = same ? url.pathname + url.search + url.hash : (/^[a-z][\w+.-]*:/i.test(href) ? href : url.href);
+      if (!text) return el.querySelector('img') ? target : '';
+      function norm(u) { try { u = decodeURI(u); } catch (err) { } return u.replace(/^[a-z]+:(\/\/)?/i, '').replace(/\/$/, ''); }
+      if (norm(text) === norm(href) || norm(text) === norm(url.href)) return url.href; /* a bare URL links itself */
+      if (same && /^(@[\w.-]+|[A-Z]\d+(#\d+)?)$/.test(text)) return text; /* @mention, T123 */
+      return '[[ ' + target + ' | ' + text + ' ]]';
+    }
+    function list(el, ctx) {
+      var ordered = tagOf(el) === 'OL', n = parseInt(el.getAttribute('start'), 10), out = [];
+      if (isNaN(n)) n = 1;
+      var c2 = ext(ctx, { list: true });
+      function add(body, first) {
+        body.split('\n').forEach(function (l, i) { out.push(i === 0 && first != null ? first + l : (l ? IND + l : l)); });
+      }
+      for (var ch = el.firstChild; ch; ch = ch.nextSibling) {
+        var t = tagOf(ch);
+        if (t === 'UL' || t === 'OL') add(tidy(list(ch, c2))); /* nested list written straight in the list (Google Docs) */
+        else if (t === 'LI') add(tidy(conv(ch, c2)).replace(/\n\n+/g, '\n'), ordered ? (n++) + '. ' : '- ');
+        else { var s = tidy(conv(ch, c2)); if (s) out.push(s); }
+      }
+      return out.length ? BB + out.join('\n') + BB : '';
+    }
+    function wordItem(el, ctx, level) {
+      var mark = '';
+      Array.prototype.forEach.call(el.querySelectorAll('[style]'), function (s) {
+        if (!mark && /mso-list\s*:\s*ignore/i.test(s.getAttribute('style'))) mark = (s.textContent || '').replace(/\s+/g, '');
+      });
+      var num = /^[(\[]?([0-9a-z]{1,5})[.)\]]$/i.exec(mark);
+      var body = tidy(kids(el, ext(ctx, { list: true }))).replace(/\n\n+/g, '\n');
+      var pad = new Array(level).join(IND);
+      return LB + pad + (num ? (/^\d+$/.test(num[1]) ? num[1] : '1') + '. ' : '- ') +
+        body.split('\n').join('\n' + pad + IND) + LB;
+    }
+    function quote(el, ctx) {
+      var body = tidy(kids(el, ctx));
+      if (!body || ctx.cell) return body;
+      return BB + body.split('\n').map(function (l) { return l ? '> ' + l : '>'; }).join('\n') + BB;
+    }
+    function table(el, ctx) {
+      var rows = Array.prototype.slice.call(el.rows);
+      /* layout tables (one cell, or holding other tables) are not data */
+      if (ctx.cell || !rows.length || (rows.length === 1 && rows[0].cells.length === 1) || el.querySelector('table')) {
+        return rows.map(function (r) {
+          return Array.prototype.map.call(r.cells, function (td) { return LB + kids(td, ctx) + LB; }).join('');
+        }).join('');
+      }
+      var c2 = ext(ctx, { cell: true }), grid = [], width = 0;
+      rows.forEach(function (r) {
+        var cells = [];
+        Array.prototype.forEach.call(r.cells, function (td) {
+          cells.push(tidy(kids(td, c2)).replace(/\s*\n\s*/g, '{newline} '));
+          for (var k = 1; k < (td.colSpan || 1); k++) cells.push('');
+        });
+        width = Math.max(width, cells.length); grid.push(cells);
+      });
+      var first = rows[0], head = tagOf(first.parentNode) === 'THEAD' ||
+        Array.prototype.every.call(first.cells, function (c) { return tagOf(c) === 'TH'; });
+      var lines = grid.map(function (cells) {
+        while (cells.length < width) cells.push('');
+        return '| ' + cells.join(' | ') + ' |';
+      });
+      if (head && lines.length > 1) lines.splice(1, 0, '| ' + new Array(width + 1).join('----- | ').slice(0, -3) + ' |');
+      return BB + lines.join('\n') + BB;
+    }
+    /* Code copied from an editor (VS Code, a code block …) is pasted as it is. */
+    function allMono() {
+      var w = doc.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */), n;
+      while ((n = w.nextNode())) {
+        if (!/\S/.test(n.nodeValue)) continue;
+        var mono = false, skip = false;
+        for (var el = n.parentNode; el && el !== body; el = el.parentNode) {
+          var t = tagOf(el);
+          if (SKIP.test(t)) { skip = true; break; }
+          if (CODE_TAG.test(t) || MONO.test(css(el, 'font-family'))) mono = true;
+        }
+        if (!skip && !mono) return false;
+      }
+      return true;
+    }
+    if (allMono()) return null;
+    var out = tidy(conv(body, {})).replace(//g, '').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+    out = out.replace(//g, '\n').replace(//g, ' ').replace(//g, '\t').replace(//g, '\n');
+    return out || null;
+  }
+
+  var plainPasteAt = 0;
+  window.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === 'KeyV' || (e.key || '').toLowerCase() === 'v')) plainPasteAt = Date.now();
+  }, true);
   document.addEventListener('paste', function (e) {
-    if (document.activeElement.type !== 'textarea') return;
-    var html = e.clipboardData.getData('text/html'); if (!html) return;
-    var doc2 = new DOMParser().parseFromString(html, 'text/html');
-    var tbl = doc2.querySelector('table'); if (!tbl) return;
-    var arr = Array.from(tbl.rows).map(function (row) { return Array.from(row.cells).map(function (c) { c.querySelectorAll('br').forEach((br) => br.replaceWith('\n')); return (c.textContent || '').trim(); }); });
-    var md = arr.map(function (row) { return '\n| ' + row.map(function (c) { return c.replace(/\n/g, '{newline}'); }).join(' | ') + ' |'; }).join('');
-    var ta = document.activeElement, s = ta.selectionStart, end = ta.selectionEnd;
-    ta.setRangeText(md, s, end, 'select'); e.preventDefault();
+    var ta = e.target;
+    if (!ta || ta.tagName !== 'TEXTAREA' || ta.readOnly || ta.disabled || e.defaultPrevented) return;
+    if (ta.closest('#_PHE_TBLMOD')) return; /* table-editor cells take plain text */
+    if (Date.now() - plainPasteAt < 1000) { plainPasteAt = 0; return; } /* Ctrl+Shift+V */
+    var cd = e.clipboardData, html = cd && cd.getData('text/html'); if (!html) return;
+    var md; try { md = htmlToRemarkup(html); } catch (err) { return; }
+    if (!md) return;
+    var plain = cd.getData('text/plain') || '';
+    if (md.replace(/\s+/g, ' ').trim() === plain.replace(/\s+/g, ' ').trim()) return; /* nothing gained */
+    /* blocks (tables, lists, headings, quotes, code) start and end on their own line */
+    var v = ta.value, s = ta.selectionStart, end = ta.selectionEnd;
+    var BLK = /^(\||=|- |\d+\. |> ?|```|---)/;
+    if (s > 0 && v[s - 1] !== '\n' && BLK.test(md)) md = '\n' + md;
+    if (end < v.length && v[end] !== '\n' && BLK.test(md.slice(md.lastIndexOf('\n') + 1))) md += '\n';
+    e.preventDefault();
+    ta.setRangeText(md, s, end, 'end');
+    revealInTextarea(ta, ta.selectionEnd);
   });
 
   (function () {

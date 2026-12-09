@@ -12,7 +12,10 @@ A bookmarklet injected into Phabricator Remarkup pages, providing full-screen ed
 - **!! Important !!** For `New Comment`, you must type some text in the editor to show the preview panel before using full-screen editing mode.
 
 ## Version
-- Current version: `v2.5.0`
+- Current version: `v2.6.0`
+
+## v2.6.0 Changes
+- **Paste with formatting**: text pasted from a web page, Word, Google Docs, Outlook / Gmail, Excel or another Phabricator page keeps its formatting — headings, bold / italic / underline / strikethrough / highlight, monospace, links, bulleted / numbered / nested lists, tables, quotes, code blocks and horizontal rules are converted to Remarkup. `Ctrl-Shift-V` still pastes plain text, as does code copied from an editor such as VS Code.
 
 ## v2.5.0 Changes
 - **AutoMerge in the guided tour**: four new steps explain merging — a picture of how changes on different lines are combined, then a made-up conflict screen (labelled *Example* / *示範*, nothing can be saved from it) that walks through Current / Incoming / Both, the ✓ Selected result, the All … buttons, Save and Cancel.
@@ -165,10 +168,10 @@ Pick whichever suits you — all three install the same bookmark. The installers
 If your browser won't accept the drag (some refuse very long links), use the page's **Copy bookmarklet** button, then right-click the bookmarks bar → *Add page…* and paste it as the URL. The page is in English and Chinese. When updating, delete the old bookmark first.
 
 ### Windows one-click
-1. Download [`install-phab-editor.bat`](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.bat). (Each release also carries a copy with the version in its name, e.g. `install-phab-editor-v2.5.0.bat` — same file.)
+1. Download [`install-phab-editor.bat`](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases/latest/download/install-phab-editor.bat). (Each release also carries a copy with the version in its name, e.g. `install-phab-editor-v2.6.0.bat` — same file.)
 2. Double-click it and choose the browser: Chrome / Edge / Firefox / All.
 3. Wait until it finishes; the browser is closed and reopened automatically.
-4. Open Phabricator and click the installed bookmark `✏Phab Editor v2.5.0`.
+4. Open Phabricator and click the installed bookmark `✏PhabEditor v2.6.0`.
 
 Needs Python (for writing the bookmark files); without it the installer says so and skips that browser.
 
@@ -219,8 +222,8 @@ A push of a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflow
 2. Add a matching `## v<version>` entry to [`CHANGELOG.md`](CHANGELOG.md) (same version string as `PLUGIN_VERSION`).
 3. Tag it and push the tag, e.g.:
     ```bash
-    git tag v2.5.0
-    git push origin v2.5.0
+    git tag v2.6.0
+    git push origin v2.6.0
     ```
 4. Wait for the workflow to finish, then open the **draft** release on the [Releases page](https://github.com/Chungchiyu/Phabricator-Editor-Plugin/releases), double-check the auto-filled notes, and publish it.
 
